@@ -1,20 +1,30 @@
 name: OSV-Scanner
 
-# Run a complete dependency scan on main and on a weekly schedule. Pull
-# request dependency changes are covered by the dedicated Dependency Review
-# workflow. The scanner runs without SARIF upload, so this workflow needs only
-# read access and no third-party account or secret. The CLI release asset is
-# verified with its published SHA-256 before it is executed.
+# Run a complete dependency scan on main, on every pull request and on a weekly
+# schedule. The pull request scan reads the lockfile of the merged result, so a
+# dependency version that has a known advisory fails the pull request before it
+# reaches main. It complements the Dependency Review workflow, which compares
+# only the dependencies that the pull request changes. The scanner runs without
+# SARIF upload, so this workflow needs only read access and no third-party
+# account or secret. The CLI release asset is verified with its published
+# SHA-256 before it is executed.
 on:
   push:
     branches:
       - main
+  pull_request:
   schedule:
     - cron: '12 12 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request replaces the scan that is still running for it.
+# Scans of main, the schedule and manual runs are never cancelled.
+concurrency:
+  group: osv-scanner-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scan:
