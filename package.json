@@ -266,7 +266,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "acorn": "8.19.0",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "fast-check": "4.11.0",
     "typescript": "7.0.2"
   },
