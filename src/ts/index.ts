@@ -1111,7 +1111,7 @@ export function decode(image, options: DecodeOptions = {}) {
   });
   const fallbackSeen = new Set();
   const merged = [...unique, ...fallback].filter((r) => {
-    const key = `${r.format}:${r.text}`;
+    const key = resultKey(r);
     if (fallbackSeen.has(key)) return false;
     fallbackSeen.add(key);
     return true;
