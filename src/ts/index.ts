@@ -639,7 +639,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
 
 /**
  * @typedef {object} DecodeResult
- * @property {string} text
+ * @property {string} [text] Decoded text. PostBar and DX Film Edge results do not have this field.
  * @property {string} format
  * @property {Uint8Array} [bytes] Raw octets exposed by byte-oriented payload modes, before text decoding.
  * @property {{mode: 'text'|'byte'|'numeric', text: string, bytes: Uint8Array, eci: number, latch: number|null, codewordStart: number, codewordEnd: number}[]} [segments] PDF417 compaction segments in source order.
@@ -674,6 +674,15 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
  * @property {'pzn7'|'pzn8'} [pznVariant] PZN variant identified by the decoder.
  * @property {0|1|2|3} [mask] Han Xin data mask.
  * @property {boolean} [inverted] Han Xin module polarity.
+ * @property {string} [postalCode] PostBar postal code.
+ * @property {string} [addressLocator] PostBar address locator.
+ * @property {string} [customerInfo] PostBar customer information.
+ * @property {string} [countryCode] PostBar.G12 country code.
+ * @property {string} [machineId] PostBar machine identifier.
+ * @property {number} [productCode] DX Film Edge product code.
+ * @property {number} [generation] DX Film Edge generation.
+ * @property {number} [frameNumber] DX Film Edge frame number.
+ * @property {boolean} [halfFrame] DX Film Edge half-frame flag.
  */
 
 /**
