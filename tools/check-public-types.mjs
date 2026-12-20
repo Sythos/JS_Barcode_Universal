@@ -62,6 +62,10 @@ for (const file of [join(SOURCE, 'index.d.ts'), ...walk(join(SOURCE, 'ts'))]) {
   cpSync(file, target);
 }
 
+const consumer = join(TEMP, 'consumer', 'decode-results.consumer.ts');
+mkdirSync(dirname(consumer), { recursive: true });
+cpSync(join(ROOT, 'tools', 'type-consumers', 'decode-results.consumer.ts'), consumer);
+
 const entry = join(TEMP, 'index.d.ts');
 const bundleEsm = join(TEMP, 'ts', 'bundle', 'sythos-barcode.esm.d.ts');
 const bundleIife = join(TEMP, 'ts', 'bundle', 'sythos-barcode.d.ts');
@@ -73,6 +77,7 @@ const result = spawnSync(process.execPath, [
   '--moduleResolution', 'nodenext',
   '--module', 'nodenext',
   entry,
+  consumer,
   bundleEsm,
   bundleIife,
 ], { cwd: ROOT, stdio: 'inherit' });

@@ -165,7 +165,7 @@ export declare const decodeCode25: typeof decodeIndustrial2of5;
  * @param {boolean} [options.tryHarder] Also scan reversed rows, for mirrored symbols.
  * @param {'camera'} [options.profile] Require stable, quiet-zone-qualified reads.
  * @param {0|90|180|270} [options.cameraRotation] Orientation already normalized by the caller.
- * @returns {Array<{format: string, text: string, row: number}>}
+ * @returns {Array<{format: string, text?: string, row: number, [field: string]: unknown}>}
  */
 export declare function decodeOneD(image: import('../core/bit-matrix.js').BitMatrix, options?: {
     formats?: string[];
@@ -175,18 +175,20 @@ export declare function decodeOneD(image: import('../core/bit-matrix.js').BitMat
     cameraRotation?: 0 | 90 | 180 | 270;
 }): Array<{
     format: string;
-    text: string;
+    text?: string;
     row: number;
+    [field: string]: unknown;
 }>;
 /**
  * Convenience wrapper that throws when nothing is found.
  *
  * @param {import('../core/bit-matrix.js').BitMatrix} image
  * @param {object} [options]
- * @returns {{format: string, text: string, row: number}}
+ * @returns {{format: string, text?: string, row: number, [field: string]: unknown}}
  */
 export declare function decodeOneDStrict(image: import('../core/bit-matrix.js').BitMatrix, options?: object): {
     format: string;
-    text: string;
+    text?: string;
     row: number;
+    [field: string]: unknown;
 };
