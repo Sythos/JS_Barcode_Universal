@@ -1834,9 +1834,8 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
           } else if (result.format === 'code32') {
             if (!enabled.has('code32') && !enabled.has('italian-pharmacode')) continue;
           } else if (result.format === 'pzn') {
-            if (!enabled.has('pzn') && !enabled.has('pzn7') && !enabled.has('pzn8')) continue;
-            if (enabled.has('pzn7') && result.pznVariant !== 'pzn7') continue;
-            if (enabled.has('pzn8') && result.pznVariant !== 'pzn8') continue;
+            // The variant names are alternatives; the generic name accepts both.
+            if (!enabled.has('pzn') && !(result.pznVariant && enabled.has(result.pznVariant))) continue;
           } else if (result.format === 'industrial2of5') {
             if (!enabled.has('industrial2of5') && !enabled.has('industrial-2-of-5')
               && !enabled.has('code2of5') && !enabled.has('standard2of5')
