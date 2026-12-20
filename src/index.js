@@ -360,13 +360,13 @@ export function listFormats() {
  * @param {'auto'|'text'|'byte'|'numeric'} [options.compaction] PDF417 compaction mode.
  * @param {number} [options.eci] MicroPDF417 byte-compaction ECI assignment (3 or 26).
  * @param {number} [options.aspectRatio] Preferred MicroPDF417 symbol aspect ratio.
- * @param {0|1|2|3} [options.mask] Han Xin data mask.
+ * @param {0|1|2|3|4|5|6|7} [options.mask] QR data mask 0-7, or Han Xin data mask 0-3.
  * @param {boolean} [options.pzn8] Select the eight-digit PZN profile.
  * @param {'pzn7'|'pzn8'|'standard'|'industrial'|'iata'} [options.variant] PZN or Code 25 variant.
  * @param {number} [options.wideRatio] Wide-bar ratio for Code 25 variants.
  * @param {2|3|4|5|'auto'|'numeric'|'text'|'byte'} [options.mode] MaxiCode mode or Han Xin payload mode.
  * @param {{postalCode:string,countryCode:number,serviceClass:number}} [options.primary] MaxiCode structured primary data for modes 2 and 3.
- * @param {'latin1'} [options.charset] MaxiCode character set declaration.
+ * @param {'auto'|'utf-8'|'iso-8859-1'|'latin1'} [options.charset] QR byte-mode charset, or MaxiCode character set declaration ('latin1').
  * @param {boolean} [options.linkage] GS1 DataBar composite linkage flag.
  * @param {number} [options.moduleScale] Integer module scale for GS1 DataBar physical variants.
  * @param {number} [options.height] Output height for a GS1 DataBar physical variant.

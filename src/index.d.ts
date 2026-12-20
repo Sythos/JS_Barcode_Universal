@@ -128,6 +128,66 @@ export type EncodeInput = string | number | GS1CompositeInput | DXFilmEdgeFields
  * @returns {FormatInfo[]}
  */
 export declare function listFormats(): FormatInfo[];
+export type EncodeOptionsBase = {
+    ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4;
+    version?: number;
+    checkDigit?: boolean;
+    customerEncoding?: 'character' | 'numeric';
+    custinfoenc?: 'character' | 'numeric';
+    pzn8?: boolean;
+    variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata';
+    wideRatio?: number;
+    telepenMode?: 'ascii' | 'numeric';
+    numeric?: boolean;
+    fullAscii?: boolean;
+    gs1?: boolean;
+    layers?: number;
+    compact?: boolean;
+    eccPercent?: number;
+    eccLevel?: number;
+    columns?: number;
+    rows?: number;
+    rowHeight?: number;
+    compaction?: 'auto' | 'text' | 'byte' | 'numeric';
+    eci?: number;
+    aspectRatio?: number;
+    mode?: 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'text' | 'byte';
+    primary?: {
+        postalCode: string;
+        countryCode: number;
+        serviceClass: number;
+    };
+    linkage?: boolean;
+    moduleScale?: number;
+    scale?: number;
+    height?: number;
+    component?: GS1CompositeComponent;
+    separatorGap?: 1 | 2 | 3;
+    canvas?: {
+        shape?: 'square' | 'circle' | 'diamond';
+        size?: number;
+        width?: number;
+        height?: number;
+        centerX?: number;
+        centerY?: number;
+        angle?: 0 | 90 | 180 | 270;
+    };
+};
+export type QREncodeOptions = EncodeOptionsBase & {
+    format?: 'qr' | 'qrcode';
+    /** QR data mask 0-7. The best-scoring mask is used if omitted. */
+    mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    /** QR byte-mode interpretation. */
+    charset?: 'auto' | 'utf-8' | 'iso-8859-1';
+};
+export type OtherEncodeOptions = EncodeOptionsBase & {
+    format: string;
+    /** Han Xin data mask. */
+    mask?: 0 | 1 | 2 | 3;
+    /** MaxiCode character set declaration. */
+    charset?: 'latin1';
+};
+export type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
 /**
  * Encode a payload into a barcode matrix.
  *
@@ -161,7 +221,7 @@ export declare function listFormats(): FormatInfo[];
  * @param {'auto'|'text'|'byte'|'numeric'} [options.compaction] PDF417 compaction mode.
  * @param {number} [options.eci] MicroPDF417 byte-compaction ECI assignment (3 or 26).
  * @param {number} [options.aspectRatio] Preferred MicroPDF417 symbol aspect ratio.
- * @param {0|1|2|3} [options.mask] Han Xin data mask.
+ * @param {0|1|2|3|4|5|6|7} [options.mask] QR data mask 0-7, or Han Xin data mask 0-3.
  * @param {2|3|4|5|'auto'|'numeric'|'text'|'byte'} [options.mode] MaxiCode mode or Han Xin payload mode.
  * @param {object} [options.canvas] FrameQR Code artwork reservation.
  * @param {'square'|'circle'|'diamond'} [options.canvas.shape] Canvas shape.
@@ -173,54 +233,7 @@ export declare function listFormats(): FormatInfo[];
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
  */
-export declare function encode(text: EncodeInput, options?: {
-    format?: string;
-    ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4;
-    version?: number;
-    checkDigit?: boolean;
-    customerEncoding?: 'character' | 'numeric';
-    custinfoenc?: 'character' | 'numeric';
-    pzn8?: boolean;
-    variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata';
-    wideRatio?: number;
-    telepenMode?: 'ascii' | 'numeric';
-    numeric?: boolean;
-    fullAscii?: boolean;
-    gs1?: boolean;
-    layers?: number;
-    compact?: boolean;
-    eccPercent?: number;
-    eccLevel?: number;
-    columns?: number;
-    rows?: number;
-    rowHeight?: number;
-    compaction?: 'auto' | 'text' | 'byte' | 'numeric';
-    eci?: number;
-    aspectRatio?: number;
-    mode?: 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'text' | 'byte';
-    mask?: 0 | 1 | 2 | 3;
-    primary?: {
-        postalCode: string;
-        countryCode: number;
-        serviceClass: number;
-    };
-    charset?: 'latin1';
-    linkage?: boolean;
-    moduleScale?: number;
-    scale?: number;
-    height?: number;
-    component?: GS1CompositeComponent;
-    separatorGap?: 1 | 2 | 3;
-    canvas?: {
-        shape?: 'square' | 'circle' | 'diamond';
-        size?: number;
-        width?: number;
-        height?: number;
-        centerX?: number;
-        centerY?: number;
-        angle?: 0 | 90 | 180 | 270;
-    };
-}): BitMatrix;
+export declare function encode(text: EncodeInput, options?: EncodeOptions): BitMatrix;
 export type DecodeResult = {
     text: string;
     format: string;
