@@ -150,6 +150,13 @@ test('SPARQCode: encodeSPARQCode round-trips through QR', () => {
   assert.equal(decodeQR(matrix).text, 'https://sythos.net/');
 });
 
+test('SPARQCode: SMS message round-trips without a second decode', () => {
+  for (const message of ['100%', '%20', 'a+b', 'a b', '50% off + 100%20 a b']) {
+    const payload = buildSPARQCodePayload('sms', { number: '+123', message });
+    assert.deepEqual(parseSPARQCodePayload(payload), { type: 'sms', fields: { number: '+123', message } });
+  }
+});
+
 test('SPARQCode: parseSPARQCodePayload reverses each convention, decodeSPARQCode round-trips', () => {
   assert.deepEqual(parseSPARQCodePayload('https://sythos.net/'), { type: 'url', fields: { url: 'https://sythos.net/' } });
   assert.deepEqual(parseSPARQCodePayload('tel:+123'), { type: 'phone', fields: { number: '+123' } });

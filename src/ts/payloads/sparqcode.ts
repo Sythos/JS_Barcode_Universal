@@ -237,7 +237,7 @@ export function parseSPARQCodePayload(text: string): ParsedSPARQCode {
     const params = new URLSearchParams(query ?? '');
     return {
       type: 'sms',
-      fields: { number, ...(params.has('body') ? { message: decodeURIComponent(params.get('body')!) } : {}) },
+      fields: { number, ...(params.has('body') ? { message: params.get('body')! } : {}) },
     };
   }
   if (text.startsWith('geo:')) {
