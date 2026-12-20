@@ -41,7 +41,7 @@ import { decodeQR } from '../src/js/qr/index.js';
 import { decodeOneD } from '../src/js/oned/reader.js';
 import { decodePDF417 } from '../src/js/pdf417/index.js';
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
-import { EncodeError } from '../src/js/core/errors.js';
+import { EncodeError, FormatError } from '../src/js/core/errors.js';
 
 /** Stretch a 1-module-tall barcode into a scannable image. */
 function stretch(matrix, scale = 3, height = 20) {
@@ -325,6 +325,95 @@ test('SEPA QR: parseSEPAQR restores bic, amount, purpose and structuredReference
   };
   const text = buildSEPAQR(fields);
   assert.deepEqual(parseSEPAQR(text), fields);
+});
+
+const SEPA_BASE = { name: 'Sythos SARL', iban: 'DE89370400440532013000' };
+const SWISS_BASE = {
+  iban: 'CH9300762011623852957',
+  creditor: { name: 'X', postalCode: '1', city: 'Y', country: 'CH' },
+  referenceType: 'NON',
+};
+
+test('SEPA QR: amounts use two decimals and reject NaN and Infinity', () => {
+  assert.equal(buildSEPAQR({ ...SEPA_BASE, amount: 5 }).split('\n')[7], 'EUR5.00');
+  for (const amount of [NaN, Infinity, -Infinity, 0, 1e12]) {
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, amount }), EncodeError);
+  }
+});
+
+test('SEPA QR: builder rejects line breaks and control characters in every field', () => {
+  for (const key of ['bic', 'name', 'iban', 'purpose', 'structuredReference', 'unstructuredReference', 'beneficiaryInfo']) {
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, [key]: 'a\nb' }), EncodeError, key);
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, [key]: 'a\u0000b' }), EncodeError, key);
+  }
+});
+
+test('SEPA QR: parser rejects malformed payloads', () => {
+  const ok = ['BCD', '002', '1', 'SCT', '', 'Name', 'DE89370400440532013000'];
+  assert.doesNotThrow(() => parseSEPAQR(ok.join('\n')));
+  const bad = [
+    ok.slice(0, 6),
+    [...ok.slice(0, 1), '003', ...ok.slice(2)],
+    [...ok.slice(0, 2), 'x', ...ok.slice(3)],
+    [...ok.slice(0, 5), '', ok[6]],
+    [...ok.slice(0, 6), ''],
+    ['BCD', '001', '1', 'SCT', '', 'Name', 'DE89370400440532013000'],
+    [...ok, '12.00'],
+    [...ok, 'USD12.00'],
+    [...ok, 'EURabc'],
+    [...ok, 'EURNaN'],
+    [...ok, 'EUR0.00'],
+    [...ok, 'EUR1.234'],
+    [...ok, '', '', 'RF18539007547034', 'both'],
+    [...ok, '', '', '', '', '', 'extra'],
+  ];
+  for (const lines of bad) assert.throws(() => parseSEPAQR(lines.join('\n')), FormatError, lines.join('|'));
+});
+
+test('Swiss QR-bill: amounts reject NaN and Infinity and use two decimals', () => {
+  for (const amount of [NaN, Infinity, -Infinity, 0, 1e12]) {
+    assert.throws(() => buildSwissQR({ ...SWISS_BASE, amount }), EncodeError);
+  }
+  assert.equal(buildSwissQR({ ...SWISS_BASE, amount: 5 }).split('\r\n')[18], '5.00');
+});
+
+test('Swiss QR-bill: builder rejects line breaks, bad currency and bad IBAN checksum', () => {
+  const c = SWISS_BASE.creditor;
+  for (const key of ['name', 'street', 'buildingNumber', 'postalCode', 'city', 'country']) {
+    assert.throws(() => buildSwissQR({ ...SWISS_BASE, creditor: { ...c, [key]: 'a\nb' } }), EncodeError, key);
+    assert.throws(() => buildSwissQR({ ...SWISS_BASE, debtor: { ...c, [key]: 'a\rb' } }), EncodeError, key);
+  }
+  for (const key of ['unstructuredMessage', 'billingInformation']) {
+    assert.throws(() => buildSwissQR({ ...SWISS_BASE, [key]: 'a\nb' }), EncodeError, key);
+  }
+  assert.throws(() => buildSwissQR({ ...SWISS_BASE, alternativeProcedures: ['a\nb'] }), EncodeError);
+  assert.throws(() => buildSwissQR({ ...SWISS_BASE, referenceType: 'SCOR', reference: 'RF18\n539007547034' }), EncodeError);
+  assert.throws(() => buildSwissQR({ ...SWISS_BASE, currency: 'USD' }), EncodeError);
+  assert.throws(() => buildSwissQR({ ...SWISS_BASE, iban: 'CH9300762011623852958' }), EncodeError);
+});
+
+test('Swiss QR-bill: parser rejects bad checksums and malformed fields', () => {
+  const qrr = {
+    iban: 'CH4431999123000889012', creditor: SWISS_BASE.creditor,
+    referenceType: 'QRR', reference: '21000000000313947143000901', amount: 10,
+  };
+  const good = buildSwissQR(qrr).split('\r\n');
+  assert.doesNotThrow(() => parseSwissQR(good.join('\r\n')));
+  const mutate = (index, value) => good.map((line, i) => (i === index ? value : line)).join('\r\n');
+  assert.throws(() => parseSwissQR(mutate(28, '210000000003139471430009018')), FormatError); // wrong QRR digit
+  assert.throws(() => parseSwissQR(mutate(28, '2100000000031394714300090')), FormatError); // wrong length
+  assert.throws(() => parseSwissQR(mutate(3, 'CH4431999123000889013')), FormatError); // IBAN checksum
+  assert.throws(() => parseSwissQR(mutate(18, 'NaN')), FormatError);
+  assert.throws(() => parseSwissQR(mutate(18, '10')), FormatError);
+  assert.throws(() => parseSwissQR(mutate(19, 'USD')), FormatError);
+  assert.throws(() => parseSwissQR(mutate(27, 'XXX')), FormatError);
+  const scor = buildSwissQR({ ...SWISS_BASE, referenceType: 'SCOR', reference: 'RF18539007547034' }).split('\r\n');
+  assert.doesNotThrow(() => parseSwissQR(scor.join('\r\n')));
+  scor[28] = 'RF19539007547034';
+  assert.throws(() => parseSwissQR(scor.join('\r\n')), FormatError);
+  const non = buildSwissQR(SWISS_BASE).split('\r\n');
+  non[28] = 'stray';
+  assert.throws(() => parseSwissQR(non.join('\r\n')), FormatError);
 });
 
 test('AAMVA: builds the fixed header, subfile designator and mandatory elements, round-trips through PDF417', () => {

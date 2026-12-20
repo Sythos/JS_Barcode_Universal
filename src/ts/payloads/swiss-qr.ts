@@ -121,6 +121,12 @@ export interface SwissQRFields {
   alternativeProcedures?: string[];
 }
 
+function requireSingleLine(value: string | undefined, name: string): void {
+  if (value !== undefined && /[\u0000-\u001F\u007F]/.test(value)) {
+    throw new EncodeError(`Swiss QR-bill: ${name} must not contain line breaks or control characters`);
+  }
+}
+
 function addressLines(address: SwissQRAddress | undefined): string[] {
   if (!address) return ['', '', '', '', '', '', ''];
   const { name, street = '', buildingNumber = '', postalCode, city, country } = address;
@@ -137,7 +143,21 @@ export function buildSwissQR(fields: SwissQRFields): string {
   if (!iban || !/^(CH|LI)\d{19}$/.test(iban.replace(/\s/g, '').toUpperCase())) {
     throw new EncodeError('Swiss QR-bill: iban must be a 21-character CH or LI IBAN with no spaces');
   }
+  if (!validateIBAN(iban)) throw new EncodeError('Swiss QR-bill: iban has an invalid checksum');
   if (!creditor) throw new EncodeError('Swiss QR-bill: creditor is required');
+  for (const [label, address] of [['creditor', creditor], ['debtor', debtor]] as const) {
+    if (!address) continue;
+    for (const key of ['name', 'street', 'buildingNumber', 'postalCode', 'city', 'country'] as const) {
+      requireSingleLine(address[key], `${label}.${key}`);
+    }
+  }
+  requireSingleLine(reference, 'reference');
+  requireSingleLine(unstructuredMessage, 'unstructuredMessage');
+  requireSingleLine(billingInformation, 'billingInformation');
+  for (const line of alternativeProcedures) requireSingleLine(line, 'alternativeProcedures line');
+  if (currency !== 'CHF' && currency !== 'EUR') {
+    throw new EncodeError("Swiss QR-bill: currency must be 'CHF' or 'EUR'");
+  }
   if (unstructuredMessage && unstructuredMessage.length > 140) {
     throw new EncodeError('Swiss QR-bill: unstructuredMessage must be at most 140 characters');
   }
@@ -150,8 +170,8 @@ export function buildSwissQR(fields: SwissQRFields): string {
   for (const line of alternativeProcedures) {
     if (line.length > 100) throw new EncodeError('Swiss QR-bill: each alternativeProcedures line must be at most 100 characters');
   }
-  if (amount !== undefined && (amount < 0.01 || amount > 999999999.99)) {
-    throw new EncodeError('Swiss QR-bill: amount must be between 0.01 and 999999999.99');
+  if (amount !== undefined && !(Number.isFinite(amount) && amount >= 0.01 && amount <= 999999999.99)) {
+    throw new EncodeError('Swiss QR-bill: amount must be a finite number between 0.01 and 999999999.99');
   }
 
   const ibanNormalized = iban.replace(/\s/g, '').toUpperCase();
@@ -233,14 +253,40 @@ export function parseSwissQR(text: string): SwissQRFields {
   }
 
   const iban = lines[3];
+  if (!/^(CH|LI)\d{19}$/.test(iban) || !validateIBAN(iban)) {
+    throw new FormatError('Swiss QR-bill: invalid iban');
+  }
   const creditor = parseAddressLines(lines.slice(4, 11));
   if (!creditor) throw new FormatError('Swiss QR-bill: missing creditor address');
   const amountText = lines[18];
+  if (amountText !== '') {
+    const value = /^\d{1,9}\.\d{2}$/.test(amountText) ? Number(amountText) : NaN;
+    if (!(value >= 0.01 && value <= 999999999.99)) {
+      throw new FormatError('Swiss QR-bill: invalid amount');
+    }
+  }
+  if (lines[19] !== 'CHF' && lines[19] !== 'EUR') {
+    throw new FormatError("Swiss QR-bill: currency must be 'CHF' or 'EUR'");
+  }
   const currency = lines[19] as 'CHF' | 'EUR';
   const debtor = parseAddressLines(lines.slice(20, 27));
   const referenceType = lines[27] as 'QRR' | 'SCOR' | 'NON';
   const referenceLine = lines[28];
   const unstructuredMessage = lines[29];
+
+  if (referenceType === 'QRR') {
+    if (!/^\d{27}$/.test(referenceLine) || qrReferenceCheckDigit(referenceLine.slice(0, 26)) !== referenceLine[26]) {
+      throw new FormatError('Swiss QR-bill: invalid QRR reference check digit');
+    }
+  } else if (referenceType === 'SCOR') {
+    if (!/^RF\d{2}[A-Z0-9]{1,21}$/.test(referenceLine) || mod97(referenceLine.slice(4) + referenceLine.slice(0, 4)) !== 1) {
+      throw new FormatError('Swiss QR-bill: invalid SCOR reference');
+    }
+  } else if (referenceType === 'NON') {
+    if (referenceLine !== '') throw new FormatError("Swiss QR-bill: reference must be empty for referenceType 'NON'");
+  } else {
+    throw new FormatError("Swiss QR-bill: referenceType must be 'QRR', 'SCOR' or 'NON'");
+  }
 
   const reference = referenceType === 'QRR'
     ? referenceLine.slice(0, -1)
