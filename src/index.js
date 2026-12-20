@@ -637,6 +637,16 @@ export function decode(image, options = {}) {
         // profile because resampling is intentionally not part of ordinary decode.
         const readTwoD = (candidateBits, cameraRotation = 0, candidateSource = pass) => {
             const before = results.length;
+            // Several format fallbacks need the global threshold of this same
+            // orientation. Compute it at most once per call.
+            let cachedGlobalBits = null;
+            const globalBits = () => {
+                // Auto mode already uses the global threshold for small images.
+                if (candidateSource.width * candidateSource.height < 200 * 200)
+                    return candidateBits;
+                cachedGlobalBits ?? (cachedGlobalBits = binarize(candidateSource, 'global'));
+                return cachedGlobalBits;
+            };
             const add = (found, format) => {
                 if (!found)
                     return;
@@ -659,7 +669,7 @@ export function decode(image, options = {}) {
                 // uniform modules. In auto mode keep the local-threshold attempt, then
                 // retry Data Matrix once with the global threshold before giving up.
                 const dataMatrixBits = binarizer === 'auto'
-                    ? [candidateBits, binarize(candidateSource, 'global')]
+                    ? [candidateBits, globalBits()]
                     : [candidateBits];
                 for (const thresholdBits of dataMatrixBits) {
                     try {
@@ -679,7 +689,7 @@ export function decode(image, options = {}) {
                 // thresholding can flatten it on clean rendered symbols, so mirror the
                 // Data Matrix global fallback in auto mode.
                 const aztecBits = binarizer === 'auto'
-                    ? [candidateBits, binarize(candidateSource, 'global')]
+                    ? [candidateBits, globalBits()]
                     : [candidateBits];
                 for (const thresholdBits of aztecBits) {
                     try {
@@ -729,7 +739,7 @@ export function decode(image, options = {}) {
                 // thresholding can alter uniform modules near local-window boundaries,
                 // so retry the global threshold in auto mode as for the other 2D codes.
                 const microPdf417Bits = binarizer === 'auto'
-                    ? [candidateBits, binarize(candidateSource, 'global')]
+                    ? [candidateBits, globalBits()]
                     : [candidateBits];
                 for (const thresholdBits of microPdf417Bits) {
                     try {
@@ -784,7 +794,7 @@ export function decode(image, options = {}) {
             }
             if (wantCodablockF && codablockfCanDecode) {
                 const codablockBits = binarizer === 'auto'
-                    ? [candidateBits, binarize(candidateSource, 'global')]
+                    ? [candidateBits, globalBits()]
                     : [candidateBits];
                 for (const thresholdBits of codablockBits) {
                     try {
@@ -801,7 +811,7 @@ export function decode(image, options = {}) {
             }
             if (wantCode16K && code16kCanDecode) {
                 const code16KBits = binarizer === 'auto'
-                    ? [candidateBits, binarize(candidateSource, 'global')]
+                    ? [candidateBits, globalBits()]
                     : [candidateBits];
                 for (const thresholdBits of code16KBits) {
                     try {
@@ -916,7 +926,6 @@ export function decode(image, options = {}) {
             const oneDFormats = want
                 ? [...want].filter((f) => f in ONED_FORMATS || oneDAliases.has(f))
                 : null;
-            const oneDPasses = [{ bits, rotation: 0 }];
             // A linear symbol rotated away from the horizontal has no usable
             // horizontal scanline. The strict camera profile adds normalized
             // orientations only when the native orientation found no validated 1D
@@ -933,22 +942,21 @@ export function decode(image, options = {}) {
                 // set still works when tryHarder is disabled (the normal reversed-row
                 // pass also handles it without a second raster transform).
                 const cameraRotations = [90, 270, 180, 45, 135, 225, 315];
+                // Build each rotation only when it is needed and stop at the first
+                // validated result.
                 for (const rotation of cameraRotations) {
                     const inverse = (360 - rotation) % 360;
                     const oriented = inverse % 90 === 0
-                        ? inverse === 0
-                            ? bits.clone()
-                            : inverse === 180
-                                ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
-                                : rotateBitMatrix90(bits, inverse === 90)
+                        ? inverse === 180
+                            ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
+                            : rotateBitMatrix90(bits, inverse === 90)
                         : rotateBitMatrixByDegrees(bits, inverse);
                     // Skip a diagonal rotation that exceeds the image size limits.
                     if (oriented === null)
                         continue;
-                    oneDPasses.push({ bits: oriented, rotation });
-                }
-                for (let i = 1; i < oneDPasses.length && oneDResults.length === 0; i++) {
-                    oneDResults = readOneD(oneDPasses[i].bits, oneDPasses[i].rotation);
+                    oneDResults = readOneD(oriented, rotation);
+                    if (oneDResults.length > 0)
+                        break;
                 }
             }
             for (const found of oneDResults) {
