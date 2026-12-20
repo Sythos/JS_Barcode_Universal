@@ -233,7 +233,10 @@ export type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
  */
-export declare function encode(text: EncodeInput, options?: EncodeOptions): BitMatrix;
+export declare function encode<F extends string>(
+    text: EncodeInput,
+    options?: EncodeOptions & { format?: F } & (F extends 'qr' | 'qrcode' ? QREncodeOptions : unknown),
+): BitMatrix;
 export type DecodeResult = {
     text: string;
     format: string;
