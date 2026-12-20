@@ -180,7 +180,10 @@ export function buildAAMVA(fields: AAMVAFields): string {
   const designatorOffset = header.length + 10; // one 10-byte subfile designator entry
   const designator = documentType + String(designatorOffset).padStart(4, '0') + String(subfileLength).padStart(4, '0');
 
-  return header + designator + subfileBody;
+  const payload = header + designator + subfileBody;
+  // The subfile length counts characters. It equals the byte count only for ASCII text.
+  if (/[^\x00-\x7f]/.test(payload)) throw new EncodeError('AAMVA: all field values must contain ASCII characters only');
+  return payload;
 }
 
 /** Builds an AAMVA payload and encodes it as a PDF417 symbol using byte compaction. */
