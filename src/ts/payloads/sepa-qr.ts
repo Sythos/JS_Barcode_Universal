@@ -75,6 +75,12 @@ function requireMaxLength(value: string | undefined, max: number, name: string):
   }
 }
 
+function requireSingleLine(value: string | undefined, name: string): void {
+  if (value !== undefined && /[\u0000-\u001F\u007F]/.test(value)) {
+    throw new EncodeError(`SEPA QR: ${name} must not contain line breaks or control characters`);
+  }
+}
+
 /** Builds the EPC069-12 payload text for a SEPA Credit Transfer QR code. */
 export function buildSEPAQR(fields: SEPAQRFields): string {
   const {
@@ -95,8 +101,13 @@ export function buildSEPAQR(fields: SEPAQRFields): string {
   requireMaxLength(structuredReference, 35, 'structuredReference');
   requireMaxLength(unstructuredReference, 140, 'unstructuredReference');
   requireMaxLength(beneficiaryInfo, 70, 'beneficiaryInfo');
-  if (amount !== undefined && (amount < 0.01 || amount > 999999999.99)) {
-    throw new EncodeError('SEPA QR: amount must be between 0.01 and 999999999.99');
+  for (const [value, label] of [
+    [bic, 'bic'], [name, 'name'], [iban, 'iban'], [purpose, 'purpose'],
+    [structuredReference, 'structuredReference'], [unstructuredReference, 'unstructuredReference'],
+    [beneficiaryInfo, 'beneficiaryInfo'],
+  ] as const) requireSingleLine(value, label);
+  if (amount !== undefined && !(Number.isFinite(amount) && amount >= 0.01 && amount <= 999999999.99)) {
+    throw new EncodeError('SEPA QR: amount must be a finite number between 0.01 and 999999999.99');
   }
 
   const fieldValues = [
@@ -107,7 +118,7 @@ export function buildSEPAQR(fields: SEPAQRFields): string {
     bic ?? '',
     name,
     iban,
-    amount !== undefined ? `EUR${amount}` : '',
+    amount !== undefined ? `EUR${amount.toFixed(2)}` : '',
     purpose ?? '',
     structuredReference ?? '',
     unstructuredReference ?? '',
@@ -137,6 +148,28 @@ export function parseSEPAQR(text: string): SEPAQRFields {
   const lines = text.split(/\r\n|\n/);
   if (lines[0] !== 'BCD' || lines[3] !== 'SCT') {
     throw new FormatError('SEPA QR: not a recognized EPC069-12 payload');
+  }
+
+  if (lines.length < 7 || lines.length > 12) {
+    throw new FormatError('SEPA QR: wrong number of lines');
+  }
+  if (lines[1] !== '001' && lines[1] !== '002') {
+    throw new FormatError('SEPA QR: version must be 001 or 002');
+  }
+  if (!/^[1-8]$/.test(lines[2])) {
+    throw new FormatError('SEPA QR: character set must be a digit from 1 to 8');
+  }
+  if (!lines[5]) throw new FormatError('SEPA QR: name is required');
+  if (!lines[6]) throw new FormatError('SEPA QR: iban is required');
+  if (lines[1] === '001' && !lines[4]) throw new FormatError("SEPA QR: bic is required for version '001'");
+  if (lines[9] && lines[10]) {
+    throw new FormatError('SEPA QR: structuredReference and unstructuredReference are mutually exclusive');
+  }
+  if (lines[7]) {
+    const value = /^EUR\d{1,9}(\.\d{1,2})?$/.test(lines[7]) ? Number(lines[7].slice(3)) : NaN;
+    if (!(value >= 0.01 && value <= 999999999.99)) {
+      throw new FormatError('SEPA QR: amount must be EUR followed by a number from 0.01 to 999999999.99');
+    }
   }
 
   const version = lines[1] as '001' | '002';
