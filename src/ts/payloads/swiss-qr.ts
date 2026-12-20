@@ -219,7 +219,8 @@ export function buildSwissQR(fields: SwissQRFields): string {
 
 /** Builds a Swiss QR-bill payload and encodes it as a QR code at error-correction level M. */
 export function encodeSwissQR(fields: SwissQRFields, options: Record<string, unknown> = {}) {
-  return encodeQR(buildSwissQR(fields), { ecc: 'M', ...options });
+  // The payload declares UTF-8 (coding type 1), so the QR charset is always UTF-8.
+  return encodeQR(buildSwissQR(fields), { ecc: 'M', ...options, charset: 'utf-8' });
 }
 
 /** Reverses `addressLines`: `undefined` when the address-type line isn't 'S' (an omitted debtor). */

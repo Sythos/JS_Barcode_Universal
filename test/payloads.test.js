@@ -318,6 +318,34 @@ test('SEPA QR: parseSEPAQR reverses buildSEPAQR, decodeSEPAQR round-trips', () =
   assert.deepEqual(decodeSEPAQR(matrix), { version: '002', ...fields });
 });
 
+test('SEPA QR: non-ASCII name uses UTF-8 bytes and round-trips', () => {
+  const fields = { name: 'André Müller', iban: 'DE89370400440532013000' };
+  const matrix = encodeSEPAQR(fields);
+  const decoded = decodeQR(matrix);
+  const utf8 = [...new TextEncoder().encode('André Müller')].join(',');
+  assert.ok([...decoded.bytes].join(',').includes(utf8));
+  assert.equal(decodeSEPAQR(matrix).name, 'André Müller');
+  // A conflicting charset option cannot override the declared UTF-8.
+  const forced = encodeSEPAQR(fields, { charset: 'iso-8859-1' });
+  assert.equal(decodeSEPAQR(forced).name, 'André Müller');
+});
+
+test('Swiss QR-bill: non-ASCII name uses UTF-8 bytes and round-trips', () => {
+  const fields = {
+    iban: 'CH9300762011623852957',
+    creditor: { name: 'André Müller', postalCode: '8000', city: 'Zürich', country: 'CH' },
+    currency: 'CHF',
+    referenceType: 'NON',
+  };
+  const matrix = encodeSwissQR(fields);
+  const decoded = decodeQR(matrix);
+  const utf8 = [...new TextEncoder().encode('André Müller')].join(',');
+  assert.ok([...decoded.bytes].join(',').includes(utf8));
+  assert.equal(decodeSwissQR(matrix).creditor.name, 'André Müller');
+  const forced = encodeSwissQR(fields, { charset: 'iso-8859-1' });
+  assert.equal(decodeSwissQR(forced).creditor.name, 'André Müller');
+});
+
 test('SEPA QR: parseSEPAQR restores bic, amount, purpose and structuredReference', () => {
   const fields = {
     version: '001', bic: 'DEUTDEFF', name: 'Sythos SARL', iban: 'DE89370400440532013000',

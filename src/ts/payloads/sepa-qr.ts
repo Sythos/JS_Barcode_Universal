@@ -136,7 +136,8 @@ export function buildSEPAQR(fields: SEPAQRFields): string {
 
 /** Builds a SEPA/EPC QR payload and encodes it as a QR code at error-correction level M, per EPC069-12. */
 export function encodeSEPAQR(fields: SEPAQRFields, options: Record<string, unknown> = {}) {
-  return encodeQR(buildSEPAQR(fields), { ecc: 'M', ...options });
+  // The payload declares UTF-8 (character set 1), so the QR charset is always UTF-8.
+  return encodeQR(buildSEPAQR(fields), { ecc: 'M', ...options, charset: 'utf-8' });
 }
 
 /**
