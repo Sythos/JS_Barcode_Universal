@@ -1066,7 +1066,7 @@ export function decode(image, options: DecodeOptions = {}) {
   // De-duplicate: the same symbol is often read on several scan rows.
   const seen = new Set();
   const unique = results.filter((r) => {
-    const key = `${r.format}:${r.text}`;
+    const key = resultKey(r);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -1113,6 +1113,20 @@ export function decode(image, options: DecodeOptions = {}) {
   return profile === 'camera'
     ? merged.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
     : merged;
+}
+
+// Key of a decoded result for de-duplication. It holds every field that
+// identifies the result, so distinct symbols that share the format and the
+// text (EAN supplements, PostBar, DX Film Edge) stay apart.
+const RESULT_KEY_FIELDS = [
+  'postalCode', 'addressLocator', 'customerInfo', 'countryCode', 'machineId',
+  'productCode', 'generation', 'frameNumber', 'halfFrame',
+];
+
+function resultKey(r) {
+  const addon = r.addon ? `${r.addon.format}:${r.addon.text}` : '';
+  const fields = RESULT_KEY_FIELDS.map((name) => r[name] ?? '').join('|');
+  return `${r.format}:${r.text}:${addon}:${fields}`;
 }
 
 /**
