@@ -512,3 +512,20 @@ test('AAMVA: rejects a malformed IIN and missing mandatory fields', () => {
   assert.throws(() => buildAAMVA({ ...base, iin: '12345' }), EncodeError);
   assert.throws(() => buildAAMVA({ ...base, iin: '999999', lastName: undefined }), EncodeError);
 });
+
+test('AAMVA: rejects non-ASCII characters before encoding and keeps the subfile length equal to the byte count', () => {
+  const base = {
+    iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
+    expirationDate: '01012030', lastName: 'ROSSI', firstName: 'MARIO',
+    issueDate: '01012024', dateOfBirth: '01011990', sex: '1', eyeColor: 'BRO', height: '178 cm',
+    street1: 'VIA ROMA 1', city: 'ROMA', state: 'RM', postalCode: '00100',
+    customerId: 'X1234567', documentDiscriminator: 'DOC0001', country: 'USA',
+  };
+  assert.throws(() => buildAAMVA({ ...base, lastName: 'ROSSÉ' }), EncodeError);
+  assert.throws(() => encodeAAMVA({ ...base, city: 'ROMA\u20ac' }), EncodeError);
+  assert.throws(() => buildAAMVA({ ...base, aamvaVersion: '1\u00e9' }), EncodeError);
+  const text = buildAAMVA(base);
+  const length = Number(text.slice(27, 31));
+  assert.equal(length, new TextEncoder().encode(text.slice(31)).length);
+  assert.equal(length, text.length - 31);
+});
