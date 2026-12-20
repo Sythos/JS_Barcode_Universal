@@ -197,6 +197,27 @@ test('PZN-7 and PZN-8 preserve their variant and check digit', () => {
   assert.throws(() => encodePZN('12345671', { pzn8: true }), /invalid check digit/);
 });
 
+test('PZN variant filters are alternatives', () => {
+  const images = {
+    pzn7: rendered(encodePZN('123456')),
+    pzn8: rendered(encodePZN('1234567', { pzn8: true })),
+  };
+  const cases = [
+    [['pzn7'], { pzn7: true, pzn8: false }],
+    [['pzn8'], { pzn7: false, pzn8: true }],
+    [['pzn7', 'pzn8'], { pzn7: true, pzn8: true }],
+    [['pzn', 'pzn7'], { pzn7: true, pzn8: true }],
+    [['pzn', 'pzn8'], { pzn7: true, pzn8: true }],
+  ];
+  for (const [formats, expected] of cases) {
+    for (const variant of ['pzn7', 'pzn8']) {
+      const result = decode(images[variant], { formats });
+      assert.equal(result.length, expected[variant] ? 1 : 0, `${formats} ${variant}`);
+      if (expected[variant]) assert.equal(result[0].pznVariant, variant);
+    }
+  }
+});
+
 test('new aliases are exposed by the top-level writer dispatcher', () => {
   for (const format of ['code32', 'italian-pharmacode', 'pzn', 'pzn7', 'pzn8',
     'code2of5', 'standard2of5', 'standard-2-of-5', 'industrial2of5',

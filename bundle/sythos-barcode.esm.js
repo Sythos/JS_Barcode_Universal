@@ -7503,11 +7503,8 @@ function decodeOneD(image, options = {}) {
                             continue;
                     }
                     else if (result.format === 'pzn') {
-                        if (!enabled.has('pzn') && !enabled.has('pzn7') && !enabled.has('pzn8'))
-                            continue;
-                        if (enabled.has('pzn7') && result.pznVariant !== 'pzn7')
-                            continue;
-                        if (enabled.has('pzn8') && result.pznVariant !== 'pzn8')
+                        // The variant names are alternatives; the generic name accepts both.
+                        if (!enabled.has('pzn') && !(result.pznVariant && enabled.has(result.pznVariant)))
                             continue;
                     }
                     else if (result.format === 'industrial2of5') {
