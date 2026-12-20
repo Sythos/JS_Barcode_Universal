@@ -1691,7 +1691,7 @@ function cameraMetadata(result, geometry, rows, options) {
  * @param {boolean} [options.tryHarder] Also scan reversed rows, for mirrored symbols.
  * @param {'camera'} [options.profile] Require stable, quiet-zone-qualified reads.
  * @param {0|90|180|270} [options.cameraRotation] Orientation already normalized by the caller.
- * @returns {Array<{format: string, text: string, row: number}>}
+ * @returns {Array<{format: string, text?: string, row: number, [field: string]: unknown}>}
  */
 export function decodeOneD(image, options = {}) {
     const { formats = null, rows = 15, tryHarder = true, profile = null } = options;
@@ -1943,7 +1943,7 @@ export function decodeOneD(image, options = {}) {
  *
  * @param {import('../core/bit-matrix.js').BitMatrix} image
  * @param {object} [options]
- * @returns {{format: string, text: string, row: number}}
+ * @returns {{format: string, text?: string, row: number, [field: string]: unknown}}
  */
 export function decodeOneDStrict(image, options) {
     const results = decodeOneD(image, options);
