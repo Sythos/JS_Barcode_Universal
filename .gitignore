@@ -101,6 +101,7 @@ test/*
 !test/databar.gs1.test.js
 !test/databar.tables.test.js
 !test/datamatrix.test.js
+!test/decode-dedup.test.js
 !test/ean-addons.test.js
 !test/frameqr.decoder.test.js
 !test/frameqr.detector.test.js
