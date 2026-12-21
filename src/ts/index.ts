@@ -654,7 +654,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
 
 /**
  * @typedef {object} DecodeResult
- * @property {string} text
+ * @property {string} [text] Decoded text. PostBar and DX Film Edge results do not have this field.
  * @property {string} format
  * @property {Uint8Array} [bytes] Raw octets exposed by byte-oriented payload modes, before text decoding.
  * @property {{mode: 'text'|'byte'|'numeric', text: string, bytes: Uint8Array, eci: number, latch: number|null, codewordStart: number, codewordEnd: number}[]} [segments] PDF417 compaction segments in source order.
@@ -689,6 +689,15 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
  * @property {'pzn7'|'pzn8'} [pznVariant] PZN variant identified by the decoder.
  * @property {0|1|2|3} [mask] Han Xin data mask.
  * @property {boolean} [inverted] Han Xin module polarity.
+ * @property {string} [postalCode] PostBar postal code.
+ * @property {string} [addressLocator] PostBar address locator.
+ * @property {string} [customerInfo] PostBar customer information.
+ * @property {string} [countryCode] PostBar.G12 country code.
+ * @property {string} [machineId] PostBar machine identifier.
+ * @property {number} [productCode] DX Film Edge product code.
+ * @property {number} [generation] DX Film Edge generation.
+ * @property {number} [frameNumber] DX Film Edge frame number.
+ * @property {boolean} [halfFrame] DX Film Edge half-frame flag.
  */
 
 /**
@@ -766,6 +775,15 @@ export function decode(image, options: DecodeOptions = {}) {
     // profile because resampling is intentionally not part of ordinary decode.
     const readTwoD = (candidateBits, cameraRotation = 0, candidateSource = pass) => {
       const before = results.length;
+      // Several format fallbacks need the global threshold of this same
+      // orientation. Compute it at most once per call.
+      let cachedGlobalBits = null;
+      const globalBits = () => {
+        // Auto mode already uses the global threshold for small images.
+        if (candidateSource.width * candidateSource.height < 200 * 200) return candidateBits;
+        cachedGlobalBits ??= binarize(candidateSource, 'global');
+        return cachedGlobalBits;
+      };
       const add = (found, format) => {
         if (!found) return;
         const publicFound = { ...found, format };
@@ -786,7 +804,7 @@ export function decode(image, options: DecodeOptions = {}) {
         // uniform modules. In auto mode keep the local-threshold attempt, then
         // retry Data Matrix once with the global threshold before giving up.
         const dataMatrixBits = binarizer === 'auto'
-          ? [candidateBits, binarize(candidateSource, 'global')]
+          ? [candidateBits, globalBits()]
           : [candidateBits];
         for (const thresholdBits of dataMatrixBits) {
           try {
@@ -803,7 +821,7 @@ export function decode(image, options: DecodeOptions = {}) {
         // thresholding can flatten it on clean rendered symbols, so mirror the
         // Data Matrix global fallback in auto mode.
         const aztecBits = binarizer === 'auto'
-          ? [candidateBits, binarize(candidateSource, 'global')]
+          ? [candidateBits, globalBits()]
           : [candidateBits];
         for (const thresholdBits of aztecBits) {
           try {
@@ -847,7 +865,7 @@ export function decode(image, options: DecodeOptions = {}) {
         // thresholding can alter uniform modules near local-window boundaries,
         // so retry the global threshold in auto mode as for the other 2D codes.
         const microPdf417Bits = binarizer === 'auto'
-          ? [candidateBits, binarize(candidateSource, 'global')]
+          ? [candidateBits, globalBits()]
           : [candidateBits];
         for (const thresholdBits of microPdf417Bits) {
           try {
@@ -895,7 +913,7 @@ export function decode(image, options: DecodeOptions = {}) {
 
       if (wantCodablockF && codablockfCanDecode) {
         const codablockBits = binarizer === 'auto'
-          ? [candidateBits, binarize(candidateSource, 'global')]
+          ? [candidateBits, globalBits()]
           : [candidateBits];
         for (const thresholdBits of codablockBits) {
           try {
@@ -909,7 +927,7 @@ export function decode(image, options: DecodeOptions = {}) {
 
       if (wantCode16K && code16kCanDecode) {
         const code16KBits = binarizer === 'auto'
-          ? [candidateBits, binarize(candidateSource, 'global')]
+          ? [candidateBits, globalBits()]
           : [candidateBits];
         for (const thresholdBits of code16KBits) {
           try {
@@ -1015,7 +1033,6 @@ export function decode(image, options: DecodeOptions = {}) {
       const oneDFormats = want
         ? [...want].filter((f) => f in ONED_FORMATS || oneDAliases.has(f))
         : null;
-      const oneDPasses = [{ bits, rotation: 0 }];
       // A linear symbol rotated away from the horizontal has no usable
       // horizontal scanline. The strict camera profile adds normalized
       // orientations only when the native orientation found no validated 1D
@@ -1032,21 +1049,19 @@ export function decode(image, options: DecodeOptions = {}) {
         // set still works when tryHarder is disabled (the normal reversed-row
         // pass also handles it without a second raster transform).
         const cameraRotations = [90, 270, 180, 45, 135, 225, 315];
+        // Build each rotation only when it is needed and stop at the first
+        // validated result.
         for (const rotation of cameraRotations) {
           const inverse = (360 - rotation) % 360;
           const oriented = inverse % 90 === 0
-            ? inverse === 0
-              ? bits.clone()
-              : inverse === 180
-                ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
-                : rotateBitMatrix90(bits, inverse === 90)
+            ? inverse === 180
+              ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
+              : rotateBitMatrix90(bits, inverse === 90)
             : rotateBitMatrixByDegrees(bits, inverse);
           // Skip a diagonal rotation that exceeds the image size limits.
           if (oriented === null) continue;
-          oneDPasses.push({ bits: oriented, rotation });
-        }
-        for (let i = 1; i < oneDPasses.length && oneDResults.length === 0; i++) {
-          oneDResults = readOneD(oneDPasses[i].bits, oneDPasses[i].rotation);
+          oneDResults = readOneD(oriented, rotation);
+          if (oneDResults.length > 0) break;
         }
       }
       for (const found of oneDResults) {
@@ -1072,7 +1087,7 @@ export function decode(image, options: DecodeOptions = {}) {
   // De-duplicate: the same symbol is often read on several scan rows.
   const seen = new Set();
   const unique = results.filter((r) => {
-    const key = `${r.format}:${r.text}`;
+    const key = resultKey(r);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -1111,7 +1126,7 @@ export function decode(image, options: DecodeOptions = {}) {
   });
   const fallbackSeen = new Set();
   const merged = [...unique, ...fallback].filter((r) => {
-    const key = `${r.format}:${r.text}`;
+    const key = resultKey(r);
     if (fallbackSeen.has(key)) return false;
     fallbackSeen.add(key);
     return true;
@@ -1119,6 +1134,20 @@ export function decode(image, options: DecodeOptions = {}) {
   return profile === 'camera'
     ? merged.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
     : merged;
+}
+
+// Key of a decoded result for de-duplication. It holds every field that
+// identifies the result, so distinct symbols that share the format and the
+// text (EAN supplements, PostBar, DX Film Edge) stay apart.
+const RESULT_KEY_FIELDS = [
+  'postalCode', 'addressLocator', 'customerInfo', 'countryCode', 'machineId',
+  'productCode', 'generation', 'frameNumber', 'halfFrame',
+];
+
+function resultKey(r) {
+  const addon = r.addon ? `${r.addon.format}:${r.addon.text}` : '';
+  const fields = RESULT_KEY_FIELDS.map((name) => r[name] ?? '').join('|');
+  return `${r.format}:${r.text}:${addon}:${fields}`;
 }
 
 /**

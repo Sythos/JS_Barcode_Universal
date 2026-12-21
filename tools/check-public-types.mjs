@@ -70,6 +70,10 @@ writeFileSync(
   readFileSync(join(ROOT, 'test', 'typecheck', 'encode-options.ts'), 'utf8').replace('../../src/index.js', '../index.js'),
 );
 
+const consumer = join(TEMP, 'consumer', 'decode-results.consumer.ts');
+mkdirSync(dirname(consumer), { recursive: true });
+cpSync(join(ROOT, 'tools', 'type-consumers', 'decode-results.consumer.ts'), consumer);
+
 const entry = join(TEMP, 'index.d.ts');
 const bundleEsm = join(TEMP, 'ts', 'bundle', 'sythos-barcode.esm.d.ts');
 const bundleIife = join(TEMP, 'ts', 'bundle', 'sythos-barcode.d.ts');
@@ -81,6 +85,7 @@ const result = spawnSync(process.execPath, [
   '--moduleResolution', 'nodenext',
   '--module', 'nodenext',
   entry,
+  consumer,
   bundleEsm,
   bundleIife,
   usageCheck,

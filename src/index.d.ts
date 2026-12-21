@@ -238,8 +238,27 @@ export declare function encode<F extends string>(
     options?: EncodeOptions & { format?: F } & (F extends 'qr' | 'qrcode' ? QREncodeOptions : unknown),
 ): BitMatrix;
 export type DecodeResult = {
-    text: string;
+    /** Decoded text. PostBar and DX Film Edge results do not have this field. */
+    text?: string;
     format: string;
+    /** PostBar postal code. */
+    postalCode?: string;
+    /** PostBar address locator. */
+    addressLocator?: string;
+    /** PostBar customer information. */
+    customerInfo?: string;
+    /** PostBar.G12 country code. */
+    countryCode?: string;
+    /** PostBar machine identifier. */
+    machineId?: string;
+    /** DX Film Edge product code. */
+    productCode?: number;
+    /** DX Film Edge generation. */
+    generation?: number;
+    /** DX Film Edge frame number. */
+    frameNumber?: number;
+    /** DX Film Edge half-frame flag. */
+    halfFrame?: boolean;
     /**
      * Raw octets exposed by byte-oriented payload modes, before text decoding.
      */
@@ -408,7 +427,7 @@ export type DecodeResult = {
 };
 /**
  * @typedef {object} DecodeResult
- * @property {string} text
+ * @property {string} [text] Decoded text. PostBar and DX Film Edge results do not have this field.
  * @property {string} format
  * @property {Uint8Array} [bytes] Raw octets exposed by byte-oriented payload modes, before text decoding.
  * @property {{mode: 'text'|'byte'|'numeric', text: string, bytes: Uint8Array, eci: number, latch: number|null, codewordStart: number, codewordEnd: number}[]} [segments] PDF417 compaction segments in source order.
@@ -441,6 +460,15 @@ export type DecodeResult = {
  * @property {'pzn7'|'pzn8'} [pznVariant] PZN variant identified by the decoder.
  * @property {0|1|2|3} [mask] Han Xin data mask.
  * @property {boolean} [inverted] Han Xin module polarity.
+ * @property {string} [postalCode] PostBar postal code.
+ * @property {string} [addressLocator] PostBar address locator.
+ * @property {string} [customerInfo] PostBar customer information.
+ * @property {string} [countryCode] PostBar.G12 country code.
+ * @property {string} [machineId] PostBar machine identifier.
+ * @property {number} [productCode] DX Film Edge product code.
+ * @property {number} [generation] DX Film Edge generation.
+ * @property {number} [frameNumber] DX Film Edge frame number.
+ * @property {boolean} [halfFrame] DX Film Edge half-frame flag.
  */
 /**
  * Find and decode every barcode in an image.

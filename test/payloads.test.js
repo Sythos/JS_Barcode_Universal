@@ -150,6 +150,13 @@ test('SPARQCode: encodeSPARQCode round-trips through QR', () => {
   assert.equal(decodeQR(matrix).text, 'https://sythos.net/');
 });
 
+test('SPARQCode: SMS message round-trips without a second decode', () => {
+  for (const message of ['100%', '%20', 'a+b', 'a b', '50% off + 100%20 a b']) {
+    const payload = buildSPARQCodePayload('sms', { number: '+123', message });
+    assert.deepEqual(parseSPARQCodePayload(payload), { type: 'sms', fields: { number: '+123', message } });
+  }
+});
+
 test('SPARQCode: parseSPARQCodePayload reverses each convention, decodeSPARQCode round-trips', () => {
   assert.deepEqual(parseSPARQCodePayload('https://sythos.net/'), { type: 'url', fields: { url: 'https://sythos.net/' } });
   assert.deepEqual(parseSPARQCodePayload('tel:+123'), { type: 'phone', fields: { number: '+123' } });
@@ -318,6 +325,34 @@ test('SEPA QR: parseSEPAQR reverses buildSEPAQR, decodeSEPAQR round-trips', () =
   assert.deepEqual(decodeSEPAQR(matrix), { version: '002', ...fields });
 });
 
+test('SEPA QR: non-ASCII name uses UTF-8 bytes and round-trips', () => {
+  const fields = { name: 'André Müller', iban: 'DE89370400440532013000' };
+  const matrix = encodeSEPAQR(fields);
+  const decoded = decodeQR(matrix);
+  const utf8 = [...new TextEncoder().encode('André Müller')].join(',');
+  assert.ok([...decoded.bytes].join(',').includes(utf8));
+  assert.equal(decodeSEPAQR(matrix).name, 'André Müller');
+  // A conflicting charset option cannot override the declared UTF-8.
+  const forced = encodeSEPAQR(fields, { charset: 'iso-8859-1' });
+  assert.equal(decodeSEPAQR(forced).name, 'André Müller');
+});
+
+test('Swiss QR-bill: non-ASCII name uses UTF-8 bytes and round-trips', () => {
+  const fields = {
+    iban: 'CH9300762011623852957',
+    creditor: { name: 'André Müller', postalCode: '8000', city: 'Zürich', country: 'CH' },
+    currency: 'CHF',
+    referenceType: 'NON',
+  };
+  const matrix = encodeSwissQR(fields);
+  const decoded = decodeQR(matrix);
+  const utf8 = [...new TextEncoder().encode('André Müller')].join(',');
+  assert.ok([...decoded.bytes].join(',').includes(utf8));
+  assert.equal(decodeSwissQR(matrix).creditor.name, 'André Müller');
+  const forced = encodeSwissQR(fields, { charset: 'iso-8859-1' });
+  assert.equal(decodeSwissQR(forced).creditor.name, 'André Müller');
+});
+
 test('SEPA QR: parseSEPAQR restores bic, amount, purpose and structuredReference', () => {
   const fields = {
     version: '001', bic: 'DEUTDEFF', name: 'Sythos SARL', iban: 'DE89370400440532013000',
@@ -483,4 +518,21 @@ test('AAMVA: rejects a malformed IIN and missing mandatory fields', () => {
   };
   assert.throws(() => buildAAMVA({ ...base, iin: '12345' }), EncodeError);
   assert.throws(() => buildAAMVA({ ...base, iin: '999999', lastName: undefined }), EncodeError);
+});
+
+test('AAMVA: rejects non-ASCII characters before encoding and keeps the subfile length equal to the byte count', () => {
+  const base = {
+    iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
+    expirationDate: '01012030', lastName: 'ROSSI', firstName: 'MARIO',
+    issueDate: '01012024', dateOfBirth: '01011990', sex: '1', eyeColor: 'BRO', height: '178 cm',
+    street1: 'VIA ROMA 1', city: 'ROMA', state: 'RM', postalCode: '00100',
+    customerId: 'X1234567', documentDiscriminator: 'DOC0001', country: 'USA',
+  };
+  assert.throws(() => buildAAMVA({ ...base, lastName: 'ROSSÉ' }), EncodeError);
+  assert.throws(() => encodeAAMVA({ ...base, city: 'ROMA\u20ac' }), EncodeError);
+  assert.throws(() => buildAAMVA({ ...base, aamvaVersion: '1\u00e9' }), EncodeError);
+  const text = buildAAMVA(base);
+  const length = Number(text.slice(27, 31));
+  assert.equal(length, new TextEncoder().encode(text.slice(31)).length);
+  assert.equal(length, text.length - 31);
 });
