@@ -28,7 +28,7 @@
  * Original work. No code from any other barcode implementation.
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -62,6 +62,14 @@ for (const file of [join(SOURCE, 'index.d.ts'), ...walk(join(SOURCE, 'ts'))]) {
   cpSync(file, target);
 }
 
+// Usage check: compile typical calls against the copied declarations.
+const usageCheck = join(TEMP, 'check', 'encode-options.ts');
+mkdirSync(dirname(usageCheck), { recursive: true });
+writeFileSync(
+  usageCheck,
+  readFileSync(join(ROOT, 'test', 'typecheck', 'encode-options.ts'), 'utf8').replace('../../src/index.js', '../index.js'),
+);
+
 const consumer = join(TEMP, 'consumer', 'decode-results.consumer.ts');
 mkdirSync(dirname(consumer), { recursive: true });
 cpSync(join(ROOT, 'tools', 'type-consumers', 'decode-results.consumer.ts'), consumer);
@@ -80,6 +88,7 @@ const result = spawnSync(process.execPath, [
   consumer,
   bundleEsm,
   bundleIife,
+  usageCheck,
 ], { cwd: ROOT, stdio: 'inherit' });
 
 rmSync(join(ROOT, 'temp', 'type-api'), { recursive: true, force: true });
