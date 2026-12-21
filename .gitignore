@@ -138,6 +138,8 @@ test/*
 !test/fixtures/micropdf417-encoder-vectors.json
 !test/fixtures/pdf417-blackbox-2026-08-11.json
 !test/fixtures/pdf417-device-evidence.user-attestation.json
+!test/typecheck/
+!test/typecheck/encode-options.ts
 !tools/
 tools/*
 !tools/compile-typescript.mjs
