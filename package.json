@@ -151,6 +151,8 @@
   "files": [
     "src",
     "src/ts",
+    "!src/ts/**/*.ts",
+    "src/ts/**/*.d.ts",
     "bundle",
     "examples",
     "licenses",
