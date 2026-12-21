@@ -128,7 +128,6 @@ void encode;
     '--module', 'nodenext',
     '--moduleResolution', 'nodenext',
     '--target', 'es2022',
-    '--types', '',
     'consumer.ts',
   ], { cwd: consumerRoot });
 
