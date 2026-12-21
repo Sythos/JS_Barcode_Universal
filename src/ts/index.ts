@@ -1298,4 +1298,4 @@ export function decodeStrict(image, options: DecodeOptions = {}) {
 }
 
 /** Library version, matching package.json. */
-export const VERSION = '1.6.13';
+export const VERSION = '1.6.14';
