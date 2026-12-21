@@ -79,8 +79,7 @@ import type { GS1CompositeInput } from './composite/index.js';
 import type { DXFilmEdgeFields } from './oned/dxfilmedge.js';
 import type { DotCodeInput } from './dotcode/encoder.js';
 
-type EncodeOptions = {
-  format?: string;
+type EncodeOptionsBase = {
   ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4;
   version?: number;
   checkDigit?: boolean;
@@ -104,9 +103,7 @@ type EncodeOptions = {
   eci?: number;
   aspectRatio?: number;
   mode?: 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'text' | 'byte';
-  mask?: 0 | 1 | 2 | 3;
   primary?: { postalCode: string; countryCode: number; serviceClass: number };
-  charset?: 'latin1';
   linkage?: boolean;
   moduleScale?: number;
   scale?: number;
@@ -123,6 +120,24 @@ type EncodeOptions = {
     angle?: 0 | 90 | 180 | 270;
   };
 };
+
+type QREncodeOptions = EncodeOptionsBase & {
+  format?: 'qr' | 'qrcode';
+  /** QR data mask 0-7. The best-scoring mask is used if omitted. */
+  mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  /** QR byte-mode interpretation. */
+  charset?: 'auto' | 'utf-8' | 'iso-8859-1';
+};
+
+type OtherEncodeOptions = EncodeOptionsBase & {
+  format: string;
+  /** Han Xin data mask. */
+  mask?: 0 | 1 | 2 | 3;
+  /** MaxiCode character set declaration. */
+  charset?: 'latin1';
+};
+
+type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
 
 type DecodeOptions = {
   formats?: string[];
@@ -474,13 +489,13 @@ export function listFormats() {
  * @param {'auto'|'text'|'byte'|'numeric'} [options.compaction] PDF417 compaction mode.
  * @param {number} [options.eci] MicroPDF417 byte-compaction ECI assignment (3 or 26).
  * @param {number} [options.aspectRatio] Preferred MicroPDF417 symbol aspect ratio.
- * @param {0|1|2|3} [options.mask] Han Xin data mask.
+ * @param {0|1|2|3|4|5|6|7} [options.mask] QR data mask 0-7, or Han Xin data mask 0-3.
  * @param {boolean} [options.pzn8] Select the eight-digit PZN profile.
  * @param {'pzn7'|'pzn8'|'standard'|'industrial'|'iata'} [options.variant] PZN or Code 25 variant.
  * @param {number} [options.wideRatio] Wide-bar ratio for Code 25 variants.
  * @param {2|3|4|5|'auto'|'numeric'|'text'|'byte'} [options.mode] MaxiCode mode or Han Xin payload mode.
  * @param {{postalCode:string,countryCode:number,serviceClass:number}} [options.primary] MaxiCode structured primary data for modes 2 and 3.
- * @param {'latin1'} [options.charset] MaxiCode character set declaration.
+ * @param {'auto'|'utf-8'|'iso-8859-1'|'latin1'} [options.charset] QR byte-mode charset, or MaxiCode character set declaration ('latin1').
  * @param {boolean} [options.linkage] GS1 DataBar composite linkage flag.
  * @param {number} [options.moduleScale] Integer module scale for GS1 DataBar physical variants.
  * @param {number} [options.height] Output height for a GS1 DataBar physical variant.
@@ -503,7 +518,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
       return composite.encodeGS1Composite(value as GS1CompositeInput, options);
     }
     if (format === 'dotcode' || format === 'dot-code') {
-      return dotcode.encodeDotCode(value as DotCodeInput, options);
+      return dotcode.encodeDotCode(value as DotCodeInput, options as OtherEncodeOptions);
     }
     const entry = ONED_FORMATS[format];
     if (entry) return entry.encode(value, options);
@@ -567,7 +582,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
     return code16k.encodeCode16K(value, options as Parameters<typeof code16k.encodeCode16K>[1]);
   }
   if (format === 'dotcode' || format === 'dot-code') {
-    return dotcode.encodeDotCode(value, options);
+    return dotcode.encodeDotCode(value, options as OtherEncodeOptions);
   }
   if (format === 'hanxin' || format === 'han-xin') {
     return hanxin.encodeHanXin(value, options as Parameters<typeof hanxin.encodeHanXin>[1]);

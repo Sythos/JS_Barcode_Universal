@@ -805,3 +805,24 @@ test('qr pipeline: an image with no symbol yields no results', () => {
   for (let y = 0; y < 120; y += 4) stripes.setRegion(0, y, 120, 2);
   assert.deepEqual(detectAndDecodeQR(stripes), []);
 });
+
+test('generic encode() accepts QR masks 0-7 and all QR charsets', async () => {
+  const { encode } = await import('../src/index.js');
+  for (let mask = 0; mask <= 7; mask++) {
+    const r = decodeQR(encode('MASK TEST', { format: 'qr', mask }));
+    assert.equal(r.text, 'MASK TEST');
+    assert.equal(r.corrections, 0);
+  }
+  for (const charset of ['auto', 'utf-8', 'iso-8859-1']) {
+    const text = 'caf\u00e9';
+    const r = decodeQR(encode(text, { format: 'qr', charset }));
+    assert.equal(r.text, text);
+  }
+});
+
+test('generic encode() rejects invalid QR mask and charset with a clear error', async () => {
+  const { encode } = await import('../src/index.js');
+  assert.throws(() => encode('A', { format: 'qr', mask: 8 }), /mask must be an integer 0-7/);
+  assert.throws(() => encode('A', { format: 'qr', mask: -1 }), /mask must be an integer 0-7/);
+  assert.throws(() => encode('A', { format: 'qr', charset: 'latin1' }), /unknown charset/);
+});
