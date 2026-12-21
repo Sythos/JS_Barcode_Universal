@@ -182,18 +182,21 @@ toPNG(ean, { scale: 3, barHeight: 80 }).then((bytes) => {
 tree. The source layout is deliberately explicit:
 
 - `src/ts/` contains the TypeScript runtime sources and their adjacent machine-readable `.d.ts`
-  declarations, including `src/ts/index.ts` and `src/ts/index.d.ts`.
+  declarations, including `src/ts/index.ts` and `src/ts/index.d.ts`. The npm package ships only
+  the `.d.ts` files.
 - `src/js/` contains the compiled JavaScript runtime modules used by Node.js or Bun as alternatives,
   browsers and the CDN bundles.
 - `src/index.js` and `src/index.d.ts` are the stable package-root facades.
 
 From the development workspace, `npm run build:ts` compiles `src/ts/` into `src/js/` and the
 root JavaScript facade; `npm run build` then regenerates both bundles. The published package
-keeps both source languages visible while retaining zero runtime dependencies.
+ships the `.d.ts` declarations under `src/ts/` but not the `.ts` sources, because a `.ts` file
+next to a `.d.ts` file hides the declarations from the TypeScript compiler of a consumer. The
+package keeps zero runtime dependencies.
 
 The package subpath exports therefore pair compiled runtime modules under `src/js/` with their
-TypeScript sources and declarations under `src/ts/`; direct source imports should continue to use
-the JavaScript facade above.
+declarations under `src/ts/`; direct source imports should continue to use the JavaScript facade
+above.
 
 ```js
 import { encode, decode, toImageData, listFormats } from './src/index.js';
