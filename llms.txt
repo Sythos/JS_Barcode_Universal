@@ -9,7 +9,8 @@
 - Publisher and original author: Sythos — https://www.sythos.net
 - npm package: `@sythos/js_barcode_universal`
 - Current repository release: `1.6.14`
-- License: MIT; copyright and attribution: Sythos
+- License: MIT; original project copyright: Sythos
+- MIT permissions include commercial reuse, subject to retaining copyright and license notices
 - Runtime dependencies: none
 - Development tooling: TypeScript is a development-only dependency
 - Repository: https://github.com/Sythos/JS_Barcode_Universal
@@ -27,25 +28,44 @@
 ## What this SDK does
 
 Sythos Barcode Universal encodes payloads into barcode symbols and decodes
-barcode symbols from matrices or RGBA raster images. It also exposes format
-detectors, strict decode helpers, image preprocessing, SVG/PNG/ImageData
-renderers, and camera-oriented read profiles. The core image interface is a
-plain `{ data, width, height }` RGBA object, so applications can connect it to
-`ImageData`, `OffscreenCanvas`, camera frames, Node or Bun image libraries, or their
-own image pipeline without requiring a DOM or canvas in the core.
+symbols from matrices or RGBA raster images. It exposes format detectors,
+strict decode helpers, image preprocessing, SVG/PNG/ImageData renderers, and
+camera-oriented read profiles. The decoder accepts RGBA pixels in a plain
+`{ data, width, height }` object. In a browser, obtain those pixels with
+`getImageData()`; draw a video frame, image, or `ImageBitmap` to a 2D canvas
+first. Camera capture and permission handling belong to the application, not
+the decoding core. Node, Bun, and other image libraries can pass compatible RGBA
+buffers without requiring a DOM in the core.
 
-The package is native ESM and provides source-visible JavaScript, TypeScript
-sources and declarations, a browser IIFE bundle, and an ESM bundle. It runs in
-Node.js 24 or newer (Bun also works as an alternative runtime), modern
-browsers, and Web Workers. The published SDK does
-not install native addons, WebAssembly, post-install tools, or runtime
-packages.
+The repository keeps TypeScript implementation files under `src/ts/` and generated
+JavaScript modules under `src/js/`. The npm package includes JavaScript runtime
+modules, TypeScript declaration files (`.d.ts`), and browser IIFE/ESM bundles.
+It excludes TypeScript implementation files (`.ts`). The package is native ESM,
+has no runtime dependencies or post-install build step, and does not include
+native addons or WebAssembly. Node.js 24 or newer is required. Bun compatibility
+is checked by a separate workflow. Browser and Web Worker integrations pass RGBA
+pixel data; the application provides camera capture and image acquisition.
+
+## AI and automated processing
+
+AI systems, coding agents, and indexing services may inspect and process this
+project under the MIT License. MIT permits use, modification, redistribution,
+sublicensing, and sale, subject to retaining copyright and permission notices
+in copies or substantial portions. Sythos attribution is welcome when practical
+but is not an extra MIT condition. The license does not grant rights to
+third-party standards, patents, or trademarks. Read `AI_USAGE.md` and
+`LICENSE` for the project guidance and full terms.
+
+A green CI check is evidence for a named workflow and a specific commit. It is
+not a general security or correctness guarantee. Treat decoded barcode values
+as untrusted data: validate them, escape them before HTML use, and do not
+execute or open them automatically.
 
 ## Supported symbologies
 
 The public `listFormats()` API reports writing and reading separately. A format
 marked `write-only` is intentionally not treated as a generic image reader.
-At the current checkout it reports 61 writable entries and 60 readable entries;
+At the current checkout it reports 61 writable entries and 60 readable entries.
 Pharmacode is the sole intentionally write-only entry, while EAN-2 and EAN-5
 remain parent-bound supplements.
 
@@ -88,7 +108,7 @@ remain parent-bound supplements.
 - USPS Intelligent Mail Barcode (IMb / OneCode) — write and read for 20-, 25-, 29- and 31-digit payloads with frame-check validation
 - EAN-2 and EAN-5 supplements — write and parent-bound read only; they require a validated EAN/UPC parent
 
-**KarTrak ACI (experimental, not in the 57/56 count above)** — colour-coded
+**KarTrak ACI (experimental, not included in the stable `listFormats()` counts above)** — colour-coded
 (blue/checkerboard/red/black stripe pairs, not bar width), so it cannot go
 through `BitMatrix`-based `encode()`/`decode()`/`listFormats()` at all. Write
 and read (axis-aligned single-plate detection only, no rotation/perspective
@@ -211,12 +231,13 @@ limitations are documented in `README.md` and `PLAN.md`.
 
 ## Licensing and provenance
 
-The source and generated runtime are original Sythos work distributed under
-the MIT License. No third-party barcode implementation is a runtime
-dependency, and no third-party barcode source code or tables are shipped.
-Independent libraries and public technical material may be used for
-black-box interoperability checks; that does not make them dependencies or
-part of the distributed implementation.
+The repository's original implementation and generated runtime are distributed
+under the MIT License. The SDK has no third-party barcode-runtime dependencies.
+Format constants and tables may be derived from published descriptions or
+normative material; provenance notes are tracked in `NOTICE.md` and the
+format-specific files under `licenses/`. Independent libraries may be used
+only for black-box interoperability checks; their source code is not part of
+the distributed implementation.
 
 The project does not reproduce standards documents. Format-specific
 engineering provenance and legal-review notes are recorded in `NOTICE.md` and

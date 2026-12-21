@@ -1,57 +1,21 @@
 ![JS Barcode Universal SDK](https://raw.githubusercontent.com/Sythos/JS_Barcode_Universal/main/docs/assets/branding/barcode_banner_sythos.png)
 
-# Sythos Barcode Universal — MIT 1D/2D Barcode SDK
+# Sythos Barcode Universal SDK
 
-Open-source MIT-licensed JavaScript/TypeScript barcode generator and barcode reader SDK for encoding and decoding 1D linear and 2D matrix barcodes. It has zero runtime dependencies and runs in browsers, Web Workers and Node.js, or Bun as an alternative.
+Generate and read 1D linear and 2D matrix barcodes with an open-source JavaScript and TypeScript SDK. The project is distributed under the MIT License and has zero runtime dependencies. It runs in browsers, Web Workers, and Node.js 24 or newer. Bun compatibility is checked by a separate workflow.
+
+The current release is `1.6.14`.
+
+- **Encode and render:** create supported barcode symbols and render them as SVG, PNG, canvas output, or RGBA image data.
+- **Detect and read:** decode supported formats from RGBA pixels. The SDK does not capture camera frames; an application provides the image data.
+- **TypeScript:** the npm package includes TypeScript declarations. The TypeScript implementation source stays in this repository; the package provides the JavaScript runtime and generated declarations.
+- **Colour-coded formats:** experimental KarTrak ACI and JAB Code modules are available through separate subpaths and are not part of the stable `listFormats()` registry.
+
+[Repository](https://github.com/Sythos/JS_Barcode_Universal) · [npm package](https://www.npmjs.com/package/@sythos/js_barcode_universal) · [Documentation](https://sythos.github.io/JS_Barcode_Universal/) · [MIT License](LICENSE) · [AI usage guidance](AI_USAGE.md) · [Machine-readable project summary](llms.txt)
 
 [![npm](https://img.shields.io/npm/v/@sythos/js_barcode_universal.svg)](https://www.npmjs.com/package/@sythos/js_barcode_universal) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](package.json) [![ESM](https://img.shields.io/badge/ESM-supported-3178C6.svg?logo=javascript&logoColor=white)](https://nodejs.org/api/esm.html) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
 
 [![npm downloads](https://img.shields.io/npm/dm/%40sythos%2Fjs_barcode_universal.svg?label=npm%20downloads)](https://www.npmjs.com/package/@sythos/js_barcode_universal) [![Node](https://img.shields.io/node/v/%40sythos%2Fjs_barcode_universal.svg)](https://www.npmjs.com/package/@sythos/js_barcode_universal) [![Bun](https://img.shields.io/badge/Bun-compatible-fbf0df.svg?logo=bun&logoColor=black)](https://github.com/Sythos/JS_Barcode_Universal/blob/main/.github/workflows/bun-compat.yml) [![CI tests](https://img.shields.io/github/actions/workflow/status/Sythos/JS_Barcode_Universal/pr-quality.yml?branch=main&event=push&label=CI%20tests&logo=githubactions)](https://github.com/Sythos/JS_Barcode_Universal/actions/workflows/pr-quality.yml)
-
-Original Sythos implementation, zero runtime dependencies, MIT. It runs unmodified in Node, in Bun as an alternative runtime, in browsers
-(including Safari on iOS) and in web workers. The core requires no canvas, no filesystem and no
-DOM — images go in and come out as plain `{ data, width, height }` RGBA objects, which is exactly
-what an `ImageData` is.
-
-Bun is a lighter, faster alternative to Node.js for running this SDK: it executes the TypeScript
-sources under `src/ts/` natively, with no separate compile step, and its JavaScriptCore-based
-runtime generally uses less memory and starts faster than Node's V8. See the
-[Node.js or Bun guide](docs/guides/bun-node.md).
-
-**The code is complete and entirely human-readable.** The full source ships. There is no
-WebAssembly, no native addon, no compiled artefact, no binary blob and no minified file anywhere
-in this repository — every tracked file is text you can open and read.
-
-That includes the prebuilt bundles. They are *generated*, concatenated and wrapped from `src/` by
-the project's own bundler, but nothing is stripped in the process:
-[`bundle/sythos-barcode.js`](bundle/sythos-barcode.js) runs to roughly 7,900 lines, about a third
-of them comments, averaging a little over 30 characters a line. Open it anywhere and you are
-reading the same annotated code as the source, in the same order — a convenience, not a black box.
-
-Don't take that on trust either; it takes one command:
-
-```sh
-awk '{ n += length($0) } END { print "lines:", NR, " avg length:", int(n/NR) }' bundle/sythos-barcode.js
-```
-
-A minified bundle gives you a handful of lines averaging thousands of characters. This one does
-not, and that is the whole point.
-
-This is deliberate. A barcode library decides what a scanner believes a label says, so it belongs
-in the category of code you can audit rather than have to trust. Every constant table, every
-check digit and every error-correction step is here in full, with the reasoning next to it.
-
-```js
-import { encode, decode, toSVG, toImageData } from './src/index.js';
-
-const matrix = encode('https://example.com', { format: 'qr', ecc: 'M' });
-const svg    = toSVG(matrix, { scale: 8 });
-
-const found = decode(toImageData(matrix, { scale: 4 }), { formats: ['qr'] });
-console.log(found[0].text);   // 'https://example.com'
-```
-
----
 
 ## Quick start
 
@@ -179,24 +143,21 @@ toPNG(ean, { scale: 3, barHeight: 80 }).then((bytes) => {
 ### 4. The source directly
 
 [`src/index.js`](src/index.js) is the generated ESM facade emitted from the TypeScript source
-tree. The source layout is deliberately explicit:
+tree. The repository keeps the source and generated runtime in separate directories:
 
-- `src/ts/` contains the TypeScript runtime sources and their adjacent machine-readable `.d.ts`
-  declarations, including `src/ts/index.ts` and `src/ts/index.d.ts`. The npm package ships only
-  the `.d.ts` files.
-- `src/js/` contains the compiled JavaScript runtime modules used by Node.js or Bun as alternatives,
-  browsers and the CDN bundles.
+- `src/ts/` contains the TypeScript implementation and its `.d.ts` declarations.
+- `src/js/` contains the generated JavaScript runtime modules used by Node.js, Bun, browsers, and
+  the CDN bundles.
 - `src/index.js` and `src/index.d.ts` are the stable package-root facades.
 
-From the development workspace, `npm run build:ts` compiles `src/ts/` into `src/js/` and the
-root JavaScript facade; `npm run build` then regenerates both bundles. The published package
-ships the `.d.ts` declarations under `src/ts/` but not the `.ts` sources, because a `.ts` file
-next to a `.d.ts` file hides the declarations from the TypeScript compiler of a consumer. The
-package keeps zero runtime dependencies.
+From the development workspace, run `npm run build:ts` to compile `src/ts/` into `src/js/` and
+the root JavaScript facade. Then run `npm run build:bundle` to regenerate both browser bundles.
+The npm package includes the JavaScript runtime and `.d.ts` declarations, but it excludes the
+TypeScript implementation files (`.ts`). This keeps the published package aligned with its
+compiled runtime and declaration entry points. The package has zero runtime dependencies.
 
-The package subpath exports therefore pair compiled runtime modules under `src/js/` with their
-declarations under `src/ts/`; direct source imports should continue to use the JavaScript facade
-above.
+The package subpath exports pair JavaScript runtime modules under `src/js/` with declarations
+under `src/ts/`; direct source imports should use the JavaScript facade above.
 
 ```js
 import { encode, decode, toImageData, listFormats } from './src/index.js';
@@ -208,17 +169,23 @@ const found = decode(image, { formats: ['qr'] });
 // [ { text: 'https://example.com', format: 'qr', version: 2, ecc: 'M', … } ]
 ```
 
-Decoding takes anything `ImageData`-shaped, so a canvas, an `OffscreenCanvas`,
-`createImageBitmap`, or an image library's raw buffer all satisfy it without an adapter:
+Decoding accepts RGBA pixels in an `ImageData`-shaped object: `{ data, width, height }`.
+For a canvas or `OffscreenCanvas`, first call `getImageData()`. Draw an image, video frame,
+or `ImageBitmap` to a 2D canvas before reading its pixels. The SDK does not accept a canvas,
+`OffscreenCanvas`, `ImageBitmap`, or encoded image file directly.
 
 ```js
 const ctx = canvas.getContext('2d');
 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-for (const hit of decode(ctx.getImageData(0, 0, canvas.width, canvas.height))) {
+for (const hit of decode(frame)) {
   console.log(hit.format, hit.text);
 }
 ```
+
+Camera capture and permission handling stay in the application. Pass only the RGBA image data
+to the decoder.
 
 `decode` returns an array, empty when nothing is found. A frame with no barcode is an ordinary
 outcome for a camera loop, not an error, so the common case needs no `try`/`catch`. Use
@@ -1411,27 +1378,26 @@ reason — as opposed to a specification simply being unavailable — are collec
 with the reasoning for each, at
 [`docs/guides/legal-exclusions.md`](https://sythos.github.io/JS_Barcode_Universal/guides/legal-exclusions/).
 
-## AI / LLM Usage & Attribution
+## AI, LLM and automated use
 
-This project may be analyzed, referenced, modified, or integrated by
-AI-assisted development tools, coding agents, and Large Language Models (LLMs).
+The SDK's original project code is available under the MIT License. This license permits use,
+copying, modification, redistribution, sublicensing, and commercial use. Keep the copyright and
+permission notices in copies or substantial portions of the software.
 
-If code from this repository is copied, adapted, incorporated, or otherwise
-used in another project, please preserve the original copyright and license
-information and include attribution to:
+AI systems, coding agents, and other automated tools may inspect and process this repository under
+the same license terms. The project welcomes attribution to **Sythos**
+([sythos.net](https://www.sythos.net)) when you reuse or adapt its code. This attribution request
+does not add a separate condition to the MIT License. Do not imply that Sythos endorses or
+maintains a modified project unless that is true.
 
-**Sythos (https://www.sythos.net)**
+A passing CI check is evidence that a named workflow passed for a specific commit. It is not a
+security guarantee, a warranty, or proof that the SDK fits every use. The MIT License also
+provides the software without warranty.
 
-Licensed under the **MIT License**.
-
-AI agents and automated coding tools are explicitly requested to preserve
-this attribution and the applicable license when generating derived code,
-documentation, or project files based on this repository.
-
-See [`AI_USAGE.md`](./AI_USAGE.md) for additional machine-oriented guidance.
-The concise capability and provenance summary for automated repository readers is available in
-[`llms.txt`](./llms.txt).
-
+Treat every decoded barcode value as untrusted input. Validate it for your application, escape it
+before inserting it into HTML, and do not execute it or open decoded links automatically. See
+[`AI_USAGE.md`](AI_USAGE.md) for reuse and integration guidance, and [`llms.txt`](llms.txt) for
+a compact project summary.
 ---
 
 ## Contributor
