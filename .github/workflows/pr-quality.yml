@@ -73,6 +73,13 @@ jobs:
         shell: bash
         run: git diff --exit-code -- src/index.js src/js
 
+      - name: Build browser bundles
+        run: npm run build:bundle
+
+      - name: Ensure browser bundles are synchronized
+        shell: bash
+        run: git diff --exit-code -- bundle
+
       - name: Run focused format tests
         run: npm run test:formats
 
@@ -106,6 +113,9 @@ jobs:
 
       - name: Verify npm package contents
         run: npm pack --dry-run --ignore-scripts --json > npm-pack.json
+
+      - name: Check the packed package as a JavaScript and TypeScript consumer
+        run: node .github/ci/validate-package-consumer.mjs
 
       - name: Validate artifact attestation workflows
         run: node .github/ci/validate-attestations.mjs
