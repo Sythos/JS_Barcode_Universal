@@ -270,7 +270,7 @@
     "acorn": "8.19.2",
     "eslint": "10.17.0",
     "fast-check": "4.11.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "overrides": {
     "minimatch": "11.0.10"
