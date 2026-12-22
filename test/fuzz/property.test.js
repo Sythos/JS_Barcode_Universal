@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   BitMatrix,
@@ -54,8 +54,8 @@ const ROUND_TRIP_CASES = [
 ];
 
 for (const [format, decode, arbitrary] of ROUND_TRIP_CASES) {
-  test(`property-based ${format} encode/decode round trip`, () => {
-    fc.assert(
+  test(`property-based ${format} encode/decode round trip`, async () => {
+    await fc.assert(
       fc.property(arbitrary, (value) => {
         const matrix = encode(value, { format });
         assertMatrixInvariant(matrix, format);
