@@ -22299,7 +22299,9 @@ function decodeMaxiCodeText(words) {
         chars.push(String.fromCharCode(character));
     }
     const text = chars.join('');
-    return { text, bytes: Uint8Array.from(chars.map((character) => character.charCodeAt(0))) };
+    // One entry of `chars` can hold many characters (numeric shift), so the
+    // bytes come from the joined text: one Latin-1 byte for each character.
+    return { text, bytes: Uint8Array.from(text, (character) => character.charCodeAt(0)) };
 }
 /** @param {number[]} primary @param {2|3} mode */
 function decodePrimary(primary, mode) {
