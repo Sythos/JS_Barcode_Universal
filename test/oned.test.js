@@ -47,6 +47,9 @@ import {
   encodeMSI, encodePharmacode, ean13CheckDigit,
 } from '../src/js/oned/writers.js';
 import { decodeOneD } from '../src/js/oned/reader.js';
+import { decodeCode128Values } from '../src/js/stacked128/common.js';
+import { decodeCode16K, encodeCode16K } from '../src/js/code16k/index.js';
+import { decodeCodablockF, encodeCodablockF } from '../src/js/codablockf/index.js';
 import { EncodeError } from '../src/js/core/errors.js';
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
 
@@ -520,4 +523,53 @@ test('ITF rejects a fragment with no stop pattern', () => {
   for (const r of results) {
     assert.notEqual(r.text, '12345678', 'a truncated symbol must not decode as complete');
   }
+});
+
+test('Code C digit pairs 96 to 99 round-trip through every Code 128 based reader', () => {
+  const payloads = [
+    '96979899', // every pair, start set C
+    '99989796', // every pair in the reverse order
+    '129612971298129900', // a data pair follows each affected pair
+    'AB96979899', // after a change from set B to set C
+    '\t96979899', // after a change from set A to set C
+    '96979899AB99989796', // set C, then set B, then set C
+  ];
+  for (const payload of payloads) {
+    const linear = decodeOneD(stretch(encodeCode128(payload)), { formats: ['code128'] });
+    assert.equal(linear[0]?.text, payload, 'code128');
+    const gs1 = decodeOneD(
+      stretch(encodeCode128(payload, { gs1: true })), { formats: ['gs1128'] },
+    );
+    assert.equal(gs1[0]?.text, payload, 'gs1128');
+    assert.equal(decodeCode16K(encodeCode16K(payload)).text, payload, 'code16k');
+    assert.equal(decodeCodablockF(encodeCodablockF(payload)).text, payload, 'codablockf');
+  }
+});
+
+test('Code C digit pairs 96 to 99 round-trip around GS1 separators', () => {
+  const payloads = [
+    '979899\x1d969798',
+    '019697989996\x1d979899',
+    '96\x1d97\x1d98\x1d99',
+  ];
+  for (const payload of payloads) {
+    const linear = decodeOneD(
+      stretch(encodeCode128(payload, { gs1: true })), { formats: ['gs1128'] },
+    );
+    assert.equal(linear[0]?.text, payload, 'gs1128');
+    const stacked = decodeCode16K(encodeCode16K(payload, { gs1: true }));
+    assert.equal(stacked.text, payload, 'code16k');
+    assert.equal(stacked.gs1, true);
+  }
+});
+
+test('stacked Code 128 value decoder keeps the control values of each set', () => {
+  // Set C: 100 selects set B, 101 selects set A, 102 is FNC1.
+  assert.equal(decodeCode128Values(105, [96, 97, 98, 99, 100, 33]).text, '96979899A');
+  assert.equal(decodeCode128Values(105, [99, 101, 33]).text, '99A');
+  assert.equal(decodeCode128Values(105, [98, 102, 99]).text, '98\x1d99');
+  // Sets A and B: 96 and 97 are functions, 98 is SHIFT, 99 selects set C.
+  assert.equal(decodeCode128Values(104, [96, 97, 33, 99, 96]).text, 'A96');
+  assert.equal(decodeCode128Values(104, [98, 65, 33]).text, '\x01A');
+  assert.equal(decodeCode128Values(103, [96, 97, 98, 65, 33, 99, 98]).text, 'aA98');
 });
