@@ -16631,6 +16631,9 @@ function encodeRMQR(text, options = {}) {
         forced = options.version;
     if (forced !== undefined && (!Number.isInteger(forced) || forced < 1 || forced > 32))
         throw new EncodeError('rMQR: version must be 1-32');
+    // Check before the version loop, which reports other errors as an overflow.
+    if (options.mode === 'numeric' && !isNumeric(text))
+        throw new EncodeError('rMQR: numeric mode accepts digits only');
     const versions = forced ? [forced] : Array.from({ length: 32 }, (_, i) => i + 1);
     let selected = null;
     for (const n of versions) {

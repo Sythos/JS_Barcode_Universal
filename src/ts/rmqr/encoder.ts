@@ -162,6 +162,8 @@ export function encodeRMQR(text: string, options: { ecc?: 'M' | 'H'; version?: s
   const ecc = options.ecc || 'M'; if (ecc !== 'M' && ecc !== 'H') throw new EncodeError('rMQR: ECC must be M or H');
   let forced: number | undefined; if (typeof options.version === 'string') { const match = /^R(\d+)x(\d+)$/i.exec(options.version); if (!match) throw new EncodeError(`rMQR: invalid version ${options.version}`); const info = versionForSize(Number(match[2]), Number(match[1])); if (!info) throw new EncodeError(`rMQR: unsupported version ${options.version}`); forced = info.version; } else forced = options.version;
   if (forced !== undefined && (!Number.isInteger(forced) || forced < 1 || forced > 32)) throw new EncodeError('rMQR: version must be 1-32');
+  // Check before the version loop, which reports other errors as an overflow.
+  if (options.mode === 'numeric' && !isNumeric(text)) throw new EncodeError('rMQR: numeric mode accepts digits only');
   const versions = forced ? [forced] : Array.from({ length: 32 }, (_, i) => i + 1);
   let selected = null;
   for (const n of versions) { const v = versionInfo(n); try { const data = makeData(text, v, ecc, options); selected = { v, data }; break; } catch (error) { if (forced) throw error; } }
