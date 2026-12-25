@@ -237,6 +237,12 @@ does not claim arbitrary perspective, curved-media or multi-symbol robustness.
 `rmqr` covers the 32 standard rectangular geometries in the checked-in table.
 It supports M/H error correction and Numeric, Alphanumeric, Byte and Kanji
 payloads, plus the implemented ECI path for byte payloads.
+
+The `eci` option accepts 3 (ISO-8859-1) or 26 (UTF-8). The writer uses the
+matching byte encoding. The `charset` option accepts `auto`, `iso-8859-1` or
+`utf-8`. The writer rejects a `charset` value that conflicts with `eci`.
+Without these options, the writer uses ISO-8859-1 when the text permits it.
+Otherwise, it uses UTF-8 with ECI 26.
 With `mode: 'numeric'`, the encoder accepts only the ASCII digits `0` to `9`.
 It throws `EncodeError` for all other input.
 
