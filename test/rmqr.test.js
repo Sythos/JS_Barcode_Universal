@@ -159,3 +159,41 @@ test('rMQR decoder rejects out-of-range numeric and alphanumeric groups', () => 
     }
   }
 });
+
+test('rMQR ECI 3 writes ISO-8859-1 bytes', () => {
+  const result = decodeRMQR(encodeRMQR('caf\u00e9', { mode: 'byte', eci: 3 }));
+  assert.equal(result.text, 'caf\u00e9');
+  assert.deepEqual([...result.bytes], [0x63, 0x61, 0x66, 0xe9]);
+});
+
+test('rMQR ECI 26 writes UTF-8 bytes', () => {
+  for (const text of ['\u00e9', '\u20ac 5', 'ASCII text']) {
+    for (const options of [{ mode: 'byte', eci: 26 }, { mode: 'byte', eci: 26, charset: 'utf-8' }]) {
+      const result = decodeRMQR(encodeRMQR(text, options));
+      assert.equal(result.text, text);
+      assert.deepEqual([...result.bytes], [...new TextEncoder().encode(text)]);
+    }
+  }
+});
+
+test('rMQR auto charset matches the default selection', () => {
+  for (const text of ['\u00e9', '\u20ac', 'Hello']) {
+    const result = decodeRMQR(encodeRMQR(text, { mode: 'byte', charset: 'auto' }));
+    assert.equal(result.text, text);
+    assert.deepEqual(result.bytes, decodeRMQR(encodeRMQR(text, { mode: 'byte' })).bytes);
+  }
+});
+
+test('rMQR rejects invalid ECI, charset and conflicting combinations', () => {
+  for (const version of [undefined, 10]) {
+    for (const eci of [-1, 0, 1, 1.5, 3.5, 20, 200.7, 1000000, NaN, Infinity, '26']) {
+      assert.throws(() => encodeRMQR('A', { version, eci }), /unsupported ECI assignment/, String(eci));
+    }
+    for (const charset of ['utf8', 'latin1', '']) {
+      assert.throws(() => encodeRMQR('\u00e9', { version, charset }), /unsupported charset/, charset);
+    }
+    assert.throws(() => encodeRMQR('\u00e9', { version, eci: 3, charset: 'utf-8' }), /conflicts with ECI 3/);
+    assert.throws(() => encodeRMQR('\u00e9', { version, eci: 26, charset: 'iso-8859-1' }), /conflicts with ECI 26/);
+    assert.throws(() => encodeRMQR('\u20ac', { version, eci: 3 }), /not ISO-8859-1/);
+  }
+});
