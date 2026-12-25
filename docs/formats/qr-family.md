@@ -237,6 +237,8 @@ does not claim arbitrary perspective, curved-media or multi-symbol robustness.
 `rmqr` covers the 32 standard rectangular geometries in the checked-in table.
 It supports M/H error correction and Numeric, Alphanumeric, Byte and Kanji
 payloads, plus the implemented ECI path for byte payloads.
+With `mode: 'numeric'`, the encoder accepts only the ASCII digits `0` to `9`.
+It throws `EncodeError` for all other input.
 
 ```js
 import {

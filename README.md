@@ -858,7 +858,8 @@ console.log(decodeMicroQR(symbol).text);
 `rmqr` implements all 32 standard rectangular geometries, M/H ECC, Numeric, Alphanumeric, Byte,
 Kanji and ECI payloads. The detector accepts clean integer-scaled rasters, quiet zones and the
 eight fixed camera-profile orientations; arbitrary photographic perspective and multi-symbol
-scenes are not claimed.
+scenes are not claimed. With `mode: 'numeric'`, the encoder accepts only the ASCII digits `0` to
+`9`. It throws `EncodeError` for all other input.
 
 ```js
 import { encodeRMQR, decodeRMQR } from '@sythos/js_barcode_universal/rmqr';
