@@ -281,8 +281,13 @@ test('ITF requires an even digit count and pads when needed', () => {
 test('ITF-14 accepts 13 or 14 digits', () => {
   const a = encodeITF14('1234567890123');
   const b = encodeITF14('12345678901231');
-  assert.equal(a.width, b.width);
+  assert.equal(a.toString('1', '0'), b.toString('1', '0'));
   assert.throws(() => encodeITF14('123'), EncodeError);
+});
+
+test('ITF-14 rejects an invalid check digit', () => {
+  assert.throws(() => encodeITF14('12345678901232'), EncodeError);
+  assert.throws(() => encodeITF14('12345678901232'), /invalid check digit/);
 });
 
 test('ITF-6 accepts 5 or 6 digits and validates the check digit', () => {

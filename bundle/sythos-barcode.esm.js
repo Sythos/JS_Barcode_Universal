@@ -1831,7 +1831,7 @@ function encodeITF(value, options = {}) {
 /**
  * ITF-14, the shipping-container form: exactly 14 digits.
  *
- * @param {string} value 13 or 14 digits.
+ * @param {string} value 13 digits, or 14 digits with a valid check digit.
  * @returns {BitMatrix}
  */
 function encodeITF14(value) {
@@ -1842,6 +1842,9 @@ function encodeITF14(value) {
     }
     else if (digits.length !== 14) {
         throw new EncodeError(`ITF-14: needs 13 or 14 digits, got ${digits.length}`);
+    }
+    else if (ean13CheckDigit(digits.slice(0, 13)) !== Number(digits[13])) {
+        throw new EncodeError('ITF-14: invalid check digit');
     }
     return encodeITF(digits);
 }
