@@ -16454,30 +16454,32 @@ function payloadBits(mode, text, bytes) {
         return Array.from(text).length * 13;
     return bytes.length * 8;
 }
-function putEci(writer, assignment) {
-    writer.put(MODE.ECI, 3);
-    if (assignment <= 127)
-        writer.put(assignment, 8);
-    else if (assignment <= 16383)
-        writer.put(0x8000 | assignment, 16);
-    else if (assignment <= 999999)
-        writer.put(0xc00000 | assignment, 24);
-    else
-        throw new EncodeError(`rMQR: invalid ECI assignment ${assignment}`);
-}
-function makeData(text, v, ecc, options) {
-    const requested = options.mode;
-    const mode = chooseMode(text, requested);
-    const charset = options.charset || (mode === 'byte' && Array.from(text).every((ch) => ch.charCodeAt(0) <= 255) ? 'iso-8859-1' : 'utf-8');
+// Only ECI 3 (ISO-8859-1) and ECI 26 (UTF-8) have a matching byte mapping.
+function putEci(writer, assignment) { writer.put(MODE.ECI, 3); writer.put(assignment, 8); }
+/** Select the mode, the ECI assignment and the byte payload for the text. */
+function preparePayload(text, options) {
+    const mode = chooseMode(text, options.mode);
+    const eci = options.eci ?? undefined;
+    if (eci !== undefined && eci !== 3 && eci !== 26)
+        throw new EncodeError(`rMQR: unsupported ECI assignment ${eci} (use 3 or 26)`);
+    const requested = options.charset ?? 'auto';
+    if (requested !== 'auto' && requested !== 'iso-8859-1' && requested !== 'utf-8')
+        throw new EncodeError(`rMQR: unsupported charset ${requested}`);
+    const declared = eci === 3 ? 'iso-8859-1' : eci === 26 ? 'utf-8' : undefined;
+    if (declared && requested !== 'auto' && requested !== declared)
+        throw new EncodeError(`rMQR: charset ${requested} conflicts with ECI ${eci}`);
+    const charset = declared ?? (requested !== 'auto' ? requested : mode === 'byte' && Array.from(text).every((ch) => ch.charCodeAt(0) <= 255) ? 'iso-8859-1' : 'utf-8');
     const bytes = mode === 'byte' ? (charset === 'iso-8859-1' ? latin1Bytes(text) : utf8Bytes(text)) : new Uint8Array();
+    return { mode, bytes, eci: eci ?? (mode === 'byte' && charset === 'utf-8' ? 26 : undefined) };
+}
+function makeData(text, v, ecc, payload) {
+    const { mode, bytes, eci } = payload;
     const countBits = v.countBits(mode);
     if (!countBits)
         throw new EncodeError(`rMQR: unsupported mode ${mode}`);
     const writer = new BitWriter();
-    if (options.eci !== undefined)
-        putEci(writer, options.eci);
-    else if (mode === 'byte' && charset === 'utf-8')
-        putEci(writer, 26);
+    if (eci !== undefined)
+        putEci(writer, eci);
     writer.put(modeBits(mode), 3);
     writer.put(charCount(mode, text, bytes), countBits); // header
     if (mode === 'numeric')
@@ -16640,12 +16642,13 @@ function encodeRMQR(text, options = {}) {
     // Check before the version loop, which reports other errors as an overflow.
     if (options.mode === 'numeric' && !isNumeric(text))
         throw new EncodeError('rMQR: numeric mode accepts digits only');
+    const payload = preparePayload(text, options);
     const versions = forced ? [forced] : Array.from({ length: 32 }, (_, i) => i + 1);
     let selected = null;
     for (const n of versions) {
         const v = versionInfo(n);
         try {
-            const data = makeData(text, v, ecc, options);
+            const data = makeData(text, v, ecc, payload);
             selected = { v, data };
             break;
         }

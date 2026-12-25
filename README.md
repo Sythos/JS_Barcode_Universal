@@ -1083,7 +1083,7 @@ MicroPDF417 accepts `compaction: 'auto' | 'text' | 'byte' | 'numeric'`, ECI 3 or
 compaction, and optional `columns`, `rowHeight` and `aspectRatio` constraints.
 Micro QR accepts `version: 'M1' | 'M2' | 'M3' | 'M4'`, its legal ECC level and mask; its
 unsupported ECI, FNC1/GS1 and Structured Append features are rejected explicitly. rMQR accepts
-`ecc: 'M' | 'H'`, optional geometry/version constraints and ECI for byte payloads. The FrameQR
+`ecc: 'M' | 'H'`, optional geometry/version constraints and ECI 3 or 26 for byte payloads. The FrameQR
 Code profile accepts `canvas: { shape: 'square' | 'circle' | 'diamond', size, width, height,
 centerX, centerY, angle }`; it is non-certified and separate from DENSO FrameQR.
 
