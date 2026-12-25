@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
+import { BitWriter } from '../src/js/core/bit-buffer.js';
 import { encodeRMQR } from '../src/js/rmqr/encoder.js';
 import { decodeRMQR } from '../src/js/rmqr/decoder.js';
 import { detectRMQR } from '../src/js/rmqr/detector.js';
@@ -20,6 +21,32 @@ test('rMQR encoder and matrix decoder round-trip modes and ECC', () => {
     assert.equal(result.text, text);
     assert.equal(result.ecc, options.ecc || 'M');
   }
+});
+
+test('rMQR forced numeric mode round-trips every digit group length', () => {
+  for (const text of ['0', '007', '0000', '12345', '9876543210']) {
+    assert.equal(decodeRMQR(encodeRMQR(text, { mode: 'numeric' })).text, text);
+  }
+});
+
+test('rMQR forced numeric mode rejects input that is not ASCII digits', () => {
+  const invalid = ['12A', '123A56', '-12', '+12', '1.5', '1e2', '0x1', ' 12', '12 ', '12\n', '\t', '１２３', '١٢٣'];
+  for (const text of invalid) {
+    for (const version of [undefined, 3, 'R7x43']) {
+      assert.throws(
+        () => encodeRMQR(text, { mode: 'numeric', version }),
+        { name: 'EncodeError', message: 'rMQR: numeric mode accepts digits only' },
+        `${JSON.stringify(text)} version ${version}`,
+      );
+    }
+  }
+  assert.throws(() => encodeRMQR('', { mode: 'numeric' }), { name: 'EncodeError', message: 'rMQR: text must be a non-empty string' });
+});
+
+test('rMQR forced numeric mode rejects invalid input before any bit write', (t) => {
+  const putBit = t.mock.method(BitWriter.prototype, 'putBit');
+  assert.throws(() => encodeRMQR('12A', { mode: 'numeric' }), { name: 'EncodeError' });
+  assert.equal(putBit.mock.callCount(), 0);
 });
 
 test('all standard geometries encode and decode a minimal payload when forced', () => {
