@@ -71,6 +71,13 @@ export function decodeCode128Values(startCode, dataValues) {
         const value = dataValues[index];
         const active = shifted ?? mode;
         shifted = null;
+        // In set C, the values 0 to 99 are digit pairs, not control values.
+        if (active === 'C' && value < 100) {
+            text += String(value).padStart(2, '0');
+            if (text.length > 100000)
+                return null;
+            continue;
+        }
         if (value === CODE128_CODE_A && mode !== 'A') {
             mode = 'A';
             continue;
@@ -98,12 +105,10 @@ export function decodeCode128Values(startCode, dataValues) {
         // textual payload exposed by this SDK, but remain valid Code 128 symbols.
         if (value >= 96 && value <= 102)
             continue;
-        if (active === 'C') {
-            if (value > 99)
-                return null;
-            text += String(value).padStart(2, '0');
-        }
-        else if (active === 'A') {
+        // A value that is not a control value is not valid here in set C.
+        if (active === 'C')
+            return null;
+        if (active === 'A') {
             if (value > 95)
                 return null;
             text += value < 64 ? String.fromCharCode(value + 32) : String.fromCharCode(value - 64);

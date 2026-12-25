@@ -819,6 +819,11 @@ function decodeCode128(row) {
         const value = dataValues[dataIndex];
         const active = shifted || mode;
         shifted = null;
+        // In set C, the values 0 to 99 are digit pairs, not control values.
+        if (active === 'C' && value < 100) {
+            text += String(value).padStart(2, '0');
+            continue;
+        }
         if (value === CODE128_CODE_A && mode !== 'A') {
             mode = 'A';
             continue;
@@ -845,10 +850,7 @@ function decodeCode128(row) {
         if (value >= 96 && value <= 102) {
             continue;
         } // other function characters
-        if (active === 'C') {
-            text += String(value).padStart(2, '0');
-        }
-        else if (active === 'A') {
+        if (active === 'A') {
             text += value < 64 ? String.fromCharCode(value + 32) : String.fromCharCode(value - 64);
         }
         else {
