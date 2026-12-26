@@ -22885,6 +22885,9 @@ const STOP = 106;
 const PAD = 103;
 const MIN_COLUMNS = 4;
 const MAX_COLUMNS = 62;
+const MAX_SEPARATOR_HEIGHT = 16;
+/** Share of the module centres that must be dark on a separator line. */
+const SEPARATOR_DARK_RATIO = 0.9;
 function parseRow(row, start, moduleSize, columns) {
     const count = columns + 4;
     const moduleCount = 11 * count + 13;
@@ -22995,53 +22998,93 @@ function decodeCanonical(matrix, metadata) {
     }
     return decodeRows(parsedRows, rows, columns, 1);
 }
-function assemble(image) {
+function isSeparatorLine(image, band, y) {
+    const modules = 11 * (band.parsed.columns + 4) + 13;
+    const centre = Math.floor((band.moduleSize - 1) / 2);
+    let dark = 0;
+    for (let index = 0; index < modules; index++) {
+        if (image.get(band.x + index * band.moduleSize + centre, y))
+            dark++;
+    }
+    return dark >= modules * SEPARATOR_DARK_RATIO;
+}
+/** Accept a separator between two rows. Allow less than one module of damaged lines. */
+function separates(image, upper, lower) {
+    const slack = Math.floor(upper.moduleSize / 2);
+    const lines = lower.top - upper.bottom - 1;
+    if (lines < 1 || lines > MAX_SEPARATOR_HEIGHT * upper.moduleSize + slack)
+        return false;
+    let dark = 0;
+    for (let y = upper.bottom + 1; y < lower.top; y++) {
+        if (isSeparatorLine(image, upper, y))
+            dark++;
+    }
+    return dark > 0 && lines - dark <= slack;
+}
+/** Find the outer bar above (step -1) or below (step 1) a row. */
+function hasOuterBar(image, band, step) {
+    const edge = step < 0 ? band.top : band.bottom;
+    for (let offset = 1; offset <= Math.floor(band.moduleSize / 2) + 1; offset++) {
+        if (isSeparatorLine(image, band, edge + step * offset))
+            return true;
+    }
+    return false;
+}
+/** Join the scanned lines into physical rows, in top-to-bottom order. */
+function collectBands(image) {
     const minimumModules = 11 * (MIN_COLUMNS + 4) + 13;
     const candidates = scanStackedRows(image, minimumModules, (row, start, moduleSize) => {
         for (let columns = MIN_COLUMNS; columns <= MAX_COLUMNS; columns++) {
             const parsed = parseRow(row, start, moduleSize, columns);
             if (parsed)
-                return { columns, ...parsed };
+                return parsed;
         }
         return null;
     }, 2200);
-    const groups = new Map();
-    for (const candidate of candidates) {
-        const signature = `${candidate.x}:${candidate.moduleSize}`;
-        const group = groups.get(signature) ?? new Map();
-        const current = group.get(candidate.parsed.indicator);
-        // Rows are repeated vertically; keeping one exact candidate per indicator
-        // prevents rowHeight from multiplying the work without losing a symbol.
-        if (!current)
-            group.set(candidate.parsed.indicator, {
-                columns: candidate.parsed.columns,
-                parsed: candidate.parsed,
-                moduleSize: candidate.moduleSize,
-            });
-        groups.set(signature, group);
+    const bands = [];
+    for (const { x, y, moduleSize, parsed } of candidates) {
+        const band = bands.find((entry) => entry.moduleSize === moduleSize &&
+            Math.abs(entry.x - x) <= Math.floor(moduleSize / 2) &&
+            y - entry.bottom <= moduleSize + 1 &&
+            entry.parsed.indicator === parsed.indicator &&
+            entry.parsed.columns === parsed.columns &&
+            entry.parsed.data.every((value, index) => value === parsed.data[index]));
+        if (band)
+            band.bottom = y;
+        else
+            bands.push({ x, moduleSize, parsed, top: y, bottom: y });
     }
-    for (const group of groups.values()) {
-        for (const [rows, first] of group) {
-            if (rows < 2 || rows > 44)
-                continue;
-            const columns = first.parsed.columns;
-            const rowsByNumber = [];
-            let complete = true;
-            for (let row = 1; row < rows; row++) {
-                const found = group.get(row);
-                if (!found || found.columns !== columns) {
-                    complete = false;
-                    break;
-                }
-                rowsByNumber.push(found.parsed);
-            }
-            if (!complete)
-                continue;
-            rowsByNumber.unshift(first.parsed);
-            const decoded = decodeRows(rowsByNumber, rows, columns, first.moduleSize);
-            if (decoded)
-                return decoded;
+    return bands;
+}
+/**
+ * Read a symbol from the raster only. The rows must be in order, have the same
+ * geometry and touch each other through separator bars.
+ */
+function assemble(image) {
+    const bands = collectBands(image);
+    for (const first of bands) {
+        const { indicator: rows } = first.parsed;
+        const { moduleSize } = first;
+        if (rows < 2 || !hasOuterBar(image, first, -1))
+            continue;
+        const chain = [first];
+        for (let row = 1; row < rows; row++) {
+            const upper = chain[chain.length - 1];
+            const lower = bands.find((entry) => entry.parsed.indicator === row &&
+                entry.parsed.columns === first.parsed.columns &&
+                entry.moduleSize === moduleSize &&
+                Math.abs(entry.x - upper.x) <= Math.floor(moduleSize / 2) &&
+                Math.abs((entry.bottom - entry.top) - (first.bottom - first.top)) <= moduleSize &&
+                separates(image, upper, entry));
+            if (!lower)
+                break;
+            chain.push(lower);
         }
+        if (chain.length !== rows || !hasOuterBar(image, chain[rows - 1], 1))
+            continue;
+        const decoded = decodeRows(chain.map((band) => band.parsed), rows, first.parsed.columns, moduleSize);
+        if (decoded)
+            return decoded;
     }
     return null;
 }
