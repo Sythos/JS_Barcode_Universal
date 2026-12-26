@@ -16,6 +16,7 @@ on:
       - tools/exact-url.test.mjs
       - tools/toolchain-baseline.mjs
       - tools/toolchain-baseline.test.mjs
+      - tools/check-published-page.mjs
       - .github/workflows/docs-pages.yml
   workflow_dispatch:
 
@@ -64,6 +65,9 @@ jobs:
       - name: Build the documentation site
         run: mkdocs build --strict
 
+      - name: Check the toolchain table in the built site
+        run: node tools/check-published-page.mjs site
+
       - name: Publish llms.txt at the site root
         # llms.txt lives at the repository root (for direct GitHub/npm
         # discovery), not under docs_dir, so mkdocs never picks it up on its
@@ -89,8 +93,29 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verify:
+    name: Verify the published documentation
+    if: github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the toolchain table on the live page
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: node tools/check-published-page.mjs "$PAGE_URL"
