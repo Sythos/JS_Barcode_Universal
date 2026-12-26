@@ -80,13 +80,18 @@ import type { DXFilmEdgeFields } from './oned/dxfilmedge.js';
 import type { DotCodeInput } from './dotcode/encoder.js';
 
 type EncodeOptionsBase = {
-  ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4;
-  version?: number;
+  /** `DETECT` is the only level of Micro QR M1. */
+  ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4 | 'DETECT';
+  /** A number, a Micro QR version (`M1` to `M4`) or an rMQR geometry (`R7x43`). */
+  version?: number | string;
   checkDigit?: boolean;
   customerEncoding?: 'character' | 'numeric';
   custinfoenc?: 'character' | 'numeric';
   pzn8?: boolean;
-  variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata' | 'omnidirectional' | 'truncated' | 'stacked' | 'stacked-omnidirectional' | 'expanded' | 'limited' | 'data-logic' | 'matrix';
+  /** PZN, Code 25 or DataBar variant name, or a MicroPDF417 variant number 1-34. */
+  variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata' | 'data-logic' | 'matrix'
+    | 'omnidirectional' | 'truncated' | 'stacked' | 'expanded' | 'limited'
+    | 'stacked-omnidirectional' | 'stacked-omni' | 'stackedomni' | number;
   wideRatio?: number;
   telepenMode?: 'ascii' | 'numeric';
   numeric?: boolean;
@@ -102,8 +107,28 @@ type EncodeOptionsBase = {
   compaction?: 'auto' | 'text' | 'byte' | 'numeric';
   eci?: number;
   aspectRatio?: number;
-  mode?: 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'text' | 'byte';
+  mode?: 0 | 1 | 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'alphanumeric' | 'text' | 'byte' | 'kanji'
+    | 'ascii' | 'A' | 'B' | 'C';
   primary?: { postalCode: string; countryCode: number; serviceClass: number };
+  /** Data Matrix symbol shape. */
+  shape?: 'any' | 'square' | 'rectangular';
+  /** Data Matrix or DotCode payload encoding. */
+  encoding?: 'ascii' | 'base256' | 'utf8' | 'latin1' | 'binary';
+  /** Kanji mode selection of the FrameQR Code profile. */
+  kanji?: boolean;
+  /** DotCode width in modules. */
+  width?: number;
+  /** Code 16K, Codablock-F or DataBar Stacked separator height. */
+  separatorHeight?: number;
+  /** DataBar Stacked row heights and separator width. */
+  topHeight?: number;
+  bottomHeight?: number;
+  separatorModules?: number;
+  /** Codabar start and stop characters (A, B, C or D). */
+  start?: string;
+  stop?: string;
+  /** Aztec Rune inverted polarity. */
+  inverted?: boolean;
   linkage?: boolean;
   moduleScale?: number;
   scale?: number;
@@ -123,7 +148,17 @@ type EncodeOptionsBase = {
 
 type QREncodeOptions = EncodeOptionsBase & {
   format?: 'qr' | 'qrcode';
+  /** QR version 1-40. */
+  version?: number;
   /** QR data mask 0-7. The best-scoring mask is used if omitted. */
+  mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  /** QR byte-mode interpretation. */
+  charset?: 'auto' | 'utf-8' | 'iso-8859-1';
+};
+
+type FrameQREncodeOptions = EncodeOptionsBase & {
+  format: 'frameqr' | 'frame-qr' | 'canvas-qr';
+  /** QR data mask 0-7. */
   mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** QR byte-mode interpretation. */
   charset?: 'auto' | 'utf-8' | 'iso-8859-1';
@@ -133,11 +168,11 @@ type OtherEncodeOptions = EncodeOptionsBase & {
   format: string;
   /** Han Xin data mask. */
   mask?: 0 | 1 | 2 | 3;
-  /** MaxiCode character set declaration. */
-  charset?: 'latin1';
+  /** rMQR, Aztec or MaxiCode character set. Each encoder has its own values. */
+  charset?: 'auto' | 'utf-8' | 'iso-8859-1' | 'latin1';
 };
 
-type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
+type EncodeOptions = QREncodeOptions | FrameQREncodeOptions | OtherEncodeOptions;
 
 type DecodeOptions = {
   formats?: string[];
@@ -524,7 +559,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
       return composite.encodeGS1Composite(value as GS1CompositeInput, options);
     }
     if (format === 'dotcode' || format === 'dot-code') {
-      return dotcode.encodeDotCode(value as DotCodeInput, options as OtherEncodeOptions);
+      return dotcode.encodeDotCode(value as DotCodeInput, options as unknown as Parameters<typeof dotcode.encodeDotCode>[1]);
     }
     const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
     if (entry) return entry.encode(value, options);
@@ -535,7 +570,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
     return qr.encodeQR(value, options as unknown as Parameters<typeof qr.encodeQR>[1]);
   }
   if (format === 'datamatrix' || format === 'data-matrix') {
-    return datamatrix.encodeDataMatrix(value, options);
+    return datamatrix.encodeDataMatrix(value, options as Parameters<typeof datamatrix.encodeDataMatrix>[1]);
   }
   if (format === 'aztec' || format === 'aztec-code') {
     return aztec.encodeAztec(value, options as unknown as Parameters<typeof aztec.encodeAztec>[1]);
@@ -588,7 +623,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
     return code16k.encodeCode16K(value, options as Parameters<typeof code16k.encodeCode16K>[1]);
   }
   if (format === 'dotcode' || format === 'dot-code') {
-    return dotcode.encodeDotCode(value, options as OtherEncodeOptions);
+    return dotcode.encodeDotCode(value, options as unknown as Parameters<typeof dotcode.encodeDotCode>[1]);
   }
   if (format === 'hanxin' || format === 'han-xin') {
     return hanxin.encodeHanXin(value, options as Parameters<typeof hanxin.encodeHanXin>[1]);
