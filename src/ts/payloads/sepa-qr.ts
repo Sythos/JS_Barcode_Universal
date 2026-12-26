@@ -69,16 +69,23 @@ export interface SEPAQRFields {
   beneficiaryInfo?: string;
 }
 
-function requireMaxLength(value: string | undefined, max: number, name: string): void {
-  if (value !== undefined && value.length > max) {
-    throw new EncodeError(`SEPA QR: ${name} must be at most ${max} characters, got ${value.length}`);
-  }
-}
+/** Line fields with a length limit, in payload order. The builder and the parser share these rules. */
+const LIMITED_FIELDS = [
+  { name: 'bic', line: 4, max: 11 },
+  { name: 'name', line: 5, max: 70 },
+  { name: 'iban', line: 6, max: 34 },
+  { name: 'purpose', line: 8, max: 4 },
+  { name: 'structuredReference', line: 9, max: 35 },
+  { name: 'unstructuredReference', line: 10, max: 140 },
+  { name: 'beneficiaryInfo', line: 11, max: 70 },
+] as const;
 
-function requireSingleLine(value: string | undefined, name: string): void {
-  if (value !== undefined && /[\u0000-\u001F\u007F]/.test(value)) {
-    throw new EncodeError(`SEPA QR: ${name} must not contain line breaks or control characters`);
-  }
+/** Returns the reason why a field value is not valid, or `undefined` for a valid value. */
+function fieldError(value: string | undefined, max: number, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (value.length > max) return `SEPA QR: ${name} must be at most ${max} characters, got ${value.length}`;
+  if (/[\u0000-\u001F\u007F]/.test(value)) return `SEPA QR: ${name} must not contain line breaks or control characters`;
+  return undefined;
 }
 
 /** Builds the EPC069-12 payload text for a SEPA Credit Transfer QR code. */
@@ -88,24 +95,17 @@ export function buildSEPAQR(fields: SEPAQRFields): string {
     structuredReference, unstructuredReference, beneficiaryInfo,
   } = fields;
 
+  if (version !== '001' && version !== '002') throw new EncodeError('SEPA QR: version must be 001 or 002');
   if (!name) throw new EncodeError('SEPA QR: name is required');
   if (!iban) throw new EncodeError('SEPA QR: iban is required');
   if (version === '001' && !bic) throw new EncodeError("SEPA QR: bic is required for version '001'");
   if (structuredReference && unstructuredReference) {
     throw new EncodeError('SEPA QR: structuredReference and unstructuredReference are mutually exclusive');
   }
-  requireMaxLength(bic, 11, 'bic');
-  requireMaxLength(name, 70, 'name');
-  requireMaxLength(iban, 34, 'iban');
-  requireMaxLength(purpose, 4, 'purpose');
-  requireMaxLength(structuredReference, 35, 'structuredReference');
-  requireMaxLength(unstructuredReference, 140, 'unstructuredReference');
-  requireMaxLength(beneficiaryInfo, 70, 'beneficiaryInfo');
-  for (const [value, label] of [
-    [bic, 'bic'], [name, 'name'], [iban, 'iban'], [purpose, 'purpose'],
-    [structuredReference, 'structuredReference'], [unstructuredReference, 'unstructuredReference'],
-    [beneficiaryInfo, 'beneficiaryInfo'],
-  ] as const) requireSingleLine(value, label);
+  for (const { name: field, max } of LIMITED_FIELDS) {
+    const error = fieldError(fields[field], max, field);
+    if (error) throw new EncodeError(error);
+  }
   if (amount !== undefined && !(Number.isFinite(amount) && amount >= 0.01 && amount <= 999999999.99)) {
     throw new EncodeError('SEPA QR: amount must be a finite number between 0.01 and 999999999.99');
   }
@@ -153,6 +153,10 @@ export function parseSEPAQR(text: string): SEPAQRFields {
 
   if (lines.length < 7 || lines.length > 12) {
     throw new FormatError('SEPA QR: wrong number of lines');
+  }
+  for (const { name: field, line, max } of LIMITED_FIELDS) {
+    const error = fieldError(lines[line], max, field);
+    if (error) throw new FormatError(error);
   }
   if (lines[1] !== '001' && lines[1] !== '002') {
     throw new FormatError('SEPA QR: version must be 001 or 002');
