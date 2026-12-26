@@ -65,6 +65,19 @@ The root image API is also format-aware:
 const [hit] = decode(image, { formats: ['codablockf'] });
 ```
 
+The detector examines the physical layout of the symbol. It does not need the
+writer metadata. It requires:
+
+- the rows in top-to-bottom order;
+- the same module size, column count and horizontal position for all rows;
+- row heights that differ by one module at most;
+- a separator bar between adjacent rows, at most 16 modules high;
+- an outer bar above the first row and below the last row.
+
+A separator line is valid if at least 90% of its module centres are dark. A
+separator can contain damaged pixel lines that are less than one module high.
+At a module size of one pixel, the detector permits no damaged pixel line.
+
 The detector is intentionally limited to one clean, prominent symbol with
 integer module scale. It does not claim arbitrary perspective, curved media,
 severe occlusion or multi-symbol scene handling. Camera callers should keep
