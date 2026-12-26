@@ -58,6 +58,9 @@ function requireSingleLine(value, name) {
 /** Builds the EPC069-12 payload text for a SEPA Credit Transfer QR code. */
 export function buildSEPAQR(fields) {
     const { version = '002', bic, name, iban, amount, purpose, structuredReference, unstructuredReference, beneficiaryInfo, } = fields;
+    if (version !== '001' && version !== '002') {
+        throw new EncodeError('SEPA QR: version must be 001 or 002');
+    }
     if (!name)
         throw new EncodeError('SEPA QR: name is required');
     if (!iban)
