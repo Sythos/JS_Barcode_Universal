@@ -27033,6 +27033,19 @@ function parseColor(colour) {
         return [0, 0, 0, 255];
     return rgba.map((c) => Math.min(255, Math.max(0, Math.round(c))));
 }
+/**
+ * Is this colour certainly opaque?
+ *
+ * A colour that `parseColor` does not recognise can still be translucent in a
+ * browser, for example `hsla()`, so it does not count as opaque.
+ *
+ * @param {string} colour
+ * @returns {boolean}
+ */
+function isOpaqueColor(colour) {
+    const rgba = parseRawColor(colour);
+    return Boolean(rgba) && rgba.every(Number.isFinite) && Math.round(rgba[3]) >= 255;
+}
 function parseRawColor(colour) {
     const value = String(colour).trim().toLowerCase();
     if (value === 'none' || value === 'transparent')
@@ -27091,6 +27104,7 @@ function parseRawColor(colour) {
 
 __exports.normalizeOptions = normalizeOptions;
 __exports.parseColor = parseColor;
+__exports.isOpaqueColor = isOpaqueColor;
 
 };
 
@@ -27105,7 +27119,7 @@ __modules["js/render/svg.js"] = function (__require, __exports) {
  *
  * @module render/svg
  */
-const { normalizeOptions } = __require("js/render/options.js");
+const { isOpaqueColor, normalizeOptions } = __require("js/render/options.js");
 /**
  * @param {string} value
  * @returns {string}
@@ -27127,30 +27141,40 @@ function escapeAttr(value) {
 function toSVG(matrix, options = {}) {
     const opts = normalizeOptions(matrix, options);
     const { scale, source, pixelWidth, pixelHeight, rowHeight } = opts;
-    let path = '';
-    for (let y = 0; y < source.height; y++) {
-        let x = 0;
-        while (x < source.width) {
-            if (!source.get(x, y)) {
-                x++;
-                continue;
+    // Path data for all modules of one kind, with horizontal runs merged.
+    const runs = (dark) => {
+        let path = '';
+        for (let y = 0; y < source.height; y++) {
+            let x = 0;
+            while (x < source.width) {
+                if (source.get(x, y) !== dark) {
+                    x++;
+                    continue;
+                }
+                let run = 1;
+                while (x + run < source.width && source.get(x + run, y) === dark)
+                    run++;
+                // Relative horizontal-vertical path commands: shorter than rects and
+                // free of the seams that appear between adjacent rects at some zooms.
+                path += `M${x * scale} ${y * rowHeight}h${run * scale}v${rowHeight}h${-run * scale}z`;
+                x += run;
             }
-            let run = 1;
-            while (x + run < source.width && source.get(x + run, y))
-                run++;
-            // Relative horizontal-vertical path commands: shorter than rects and
-            // free of the seams that appear between adjacent rects at some zooms.
-            path += `M${x * scale} ${y * rowHeight}h${run * scale}v${rowHeight}h${-run * scale}z`;
-            x += run;
         }
+        return path;
+    };
+    // A module colour replaces the background, as in every other backend. A
+    // full-size rect would show through a translucent `dark`, so in that case
+    // the background covers the light modules only.
+    let bg = '';
+    if (opts.light !== 'none') {
+        bg = isOpaqueColor(opts.dark)
+            ? `<rect width="${pixelWidth}" height="${pixelHeight}" fill="${escapeAttr(opts.light)}"/>`
+            : `<path d="${runs(false)}" fill="${escapeAttr(opts.light)}"/>`;
     }
-    const bg = opts.light === 'none'
-        ? ''
-        : `<rect width="${pixelWidth}" height="${pixelHeight}" fill="${escapeAttr(opts.light)}"/>`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixelWidth}" height="${pixelHeight}" ` +
         `viewBox="0 0 ${pixelWidth} ${pixelHeight}" shape-rendering="crispEdges">` +
         bg +
-        `<path d="${path}" fill="${escapeAttr(opts.dark)}"/>` +
+        `<path d="${runs(true)}" fill="${escapeAttr(opts.dark)}"/>` +
         '</svg>';
 }
 /**
@@ -27261,9 +27285,8 @@ function toCanvas(matrix, canvas, options = {}) {
         return false;
     canvas.width = opts.pixelWidth;
     canvas.height = opts.pixelHeight;
-    // Draw with fillRect rather than putImageData: it respects the canvas's
-    // alpha compositing, so a transparent `light` leaves the page showing
-    // through instead of punching a hole.
+    // Draw with fillRect so that the canvas accepts any CSS colour string. A
+    // module colour replaces the background, as in every other backend.
     const [, , , lightAlpha] = parseColor(opts.light);
     if (lightAlpha > 0) {
         ctx.fillStyle = opts.light;
@@ -27284,6 +27307,8 @@ function toCanvas(matrix, canvas, options = {}) {
             let run = 1;
             while (x + run < source.width && source.get(x + run, y))
                 run++;
+            // Clear first: a translucent `dark` must not blend with `light`.
+            ctx.clearRect(x * scale, y * scale, run * scale, scale);
             ctx.fillRect(x * scale, y * scale, run * scale, scale);
             x += run;
         }
@@ -27682,8 +27707,17 @@ function renderToCanvasWebGL(matrix, canvas, options = {}) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        const dark = parseColor(opts.dark).map((c) => c / 255);
-        const light = parseColor(opts.light).map((c) => c / 255);
+        // A context that the caller created first keeps its own attributes. A
+        // premultiplied context needs premultiplied colours. A context without an
+        // alpha channel ignores the `premultipliedAlpha` flag.
+        const attributes = gl.getContextAttributes();
+        const premultiplied = attributes?.alpha !== false && attributes?.premultipliedAlpha === true;
+        const toUniform = (colour) => {
+            const [r, g, b, a] = parseColor(colour).map((c) => c / 255);
+            return premultiplied ? [r * a, g * a, b * a, a] : [r, g, b, a];
+        };
+        const dark = toUniform(opts.dark);
+        const light = toUniform(opts.light);
         gl.uniform1i(gl.getUniformLocation(program, 'uMatrix'), 0);
         gl.uniform4f(gl.getUniformLocation(program, 'uDark'), dark[0], dark[1], dark[2], dark[3]);
         gl.uniform4f(gl.getUniformLocation(program, 'uLight'), light[0], light[1], light[2], light[3]);

@@ -160,8 +160,17 @@ export function renderToCanvasWebGL(matrix, canvas, options = {}) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        const dark = parseColor(opts.dark).map((c) => c / 255);
-        const light = parseColor(opts.light).map((c) => c / 255);
+        // A context that the caller created first keeps its own attributes. A
+        // premultiplied context needs premultiplied colours. A context without an
+        // alpha channel ignores the `premultipliedAlpha` flag.
+        const attributes = gl.getContextAttributes();
+        const premultiplied = attributes?.alpha !== false && attributes?.premultipliedAlpha === true;
+        const toUniform = (colour) => {
+            const [r, g, b, a] = parseColor(colour).map((c) => c / 255);
+            return premultiplied ? [r * a, g * a, b * a, a] : [r, g, b, a];
+        };
+        const dark = toUniform(opts.dark);
+        const light = toUniform(opts.light);
         gl.uniform1i(gl.getUniformLocation(program, 'uMatrix'), 0);
         gl.uniform4f(gl.getUniformLocation(program, 'uDark'), dark[0], dark[1], dark[2], dark[3]);
         gl.uniform4f(gl.getUniformLocation(program, 'uLight'), light[0], light[1], light[2], light[3]);

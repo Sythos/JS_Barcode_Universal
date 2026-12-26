@@ -23,6 +23,23 @@ them bounded when values come from users, requests or remote configuration.
 The renderer validates values, but an application should reject an output
 budget that is too large before allocating it.
 
+## Transparency
+
+All backends use one rule: a module colour replaces the background. The
+renderer never blends `dark` with `light`.
+
+- A set module has the colour and the alpha of `dark`.
+- A clear module and the quiet zone have the colour and the alpha of `light`.
+- A transparent `dark` makes transparent set modules.
+
+Only the page or image behind the output shows through a translucent module.
+Canvas and GPU backends can round a translucent colour by a small amount.
+
+Use hex, `rgb()`, `rgba()`, `'none'` or `'transparent'` colours. The image-data,
+PNG, WebGL2 and WebGPU backends render other CSS colour strings as opaque black.
+
+A translucent barcode can fail to scan. Check the result on its real background.
+
 ## SVG
 
 `toSVG()` returns a complete SVG string. `toSVGDataURI()` returns a data URI

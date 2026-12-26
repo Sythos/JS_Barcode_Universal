@@ -44,9 +44,9 @@ import { inflateSync } from 'node:zlib';
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
 import { normalizeOptions, parseColor } from '../src/js/render/options.js';
 import { toSVG, toSVGDataURI } from '../src/js/render/svg.js';
-import { toImageData } from '../src/js/render/image-data.js';
+import { toCanvas, toImageData } from '../src/js/render/image-data.js';
 import { toPNG, toPNGDataURI, deflateStored } from '../src/js/render/png.js';
-import { isWebGL2Available } from '../src/js/render/webgl.js';
+import { isWebGL2Available, renderToCanvasWebGL } from '../src/js/render/webgl.js';
 import { isWebGPUAvailable } from '../src/js/render/webgpu.js';
 
 /* ------------------------------------------------------------------ *
@@ -770,6 +770,180 @@ test('backends agree on the pixel dimensions of a symbol', async () => {
     assert.equal(view.getUint32(4), opts.pixelHeight);
     assert.ok(svg.includes(`width="${opts.pixelWidth}"`));
     assert.ok(svg.includes(`height="${opts.pixelHeight}"`));
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * Transparency: a module colour replaces the background in each backend
+ * ------------------------------------------------------------------ */
+
+/** Dark and light pairs at the alpha boundaries, plus opaque colour output. */
+const ALPHA_CASES = [
+  ...['00', '01', '80', 'fe', 'ff'].flatMap((alpha) =>
+    ['00', '80', 'ff'].map((under) => ({ dark: `#ff0000${alpha}`, light: `#0000ff${under}` }))),
+  { dark: '#000000', light: '#ffffff' },
+  { dark: 'rgba(0, 0, 0, 0)', light: 'none' },
+  { dark: 'transparent', light: '#ffffff' },
+];
+
+/** Source-over composition of two straight-alpha RGBA colours. */
+function over(top, bottom) {
+  const a = top[3] / 255;
+  const b = (bottom[3] / 255) * (1 - a);
+  const alpha = a + b;
+  if (alpha === 0) return [0, 0, 0, 0];
+  return [0, 1, 2].map((i) => Math.round((top[i] * a + bottom[i] * b) / alpha))
+    .concat(Math.round(alpha * 255));
+}
+
+/** The colour of a fully transparent pixel has no meaning. */
+const visible = (rgba) => (rgba[3] === 0 ? [0, 0, 0, 0] : Array.from(rgba));
+
+function blankRaster(width, height) {
+  const pixels = Array.from({ length: width * height }, () => [0, 0, 0, 0]);
+  const paint = (x, y, w, h, change) => {
+    for (let py = y; py < y + h; py++) {
+      for (let px = x; px < x + w; px++) pixels[py * width + px] = change(pixels[py * width + px]);
+    }
+  };
+  return { pixels, paint };
+}
+
+function canvasPixels(options) {
+  const { pixelWidth, pixelHeight } = normalizeOptions(SAMPLE, options);
+  const { pixels, paint } = blankRaster(pixelWidth, pixelHeight);
+  const ctx = {
+    fillStyle: '#000000',
+    fillRect: (x, y, w, h) => paint(x, y, w, h, (old) => over(parseColor(ctx.fillStyle), old)),
+    clearRect: (x, y, w, h) => paint(x, y, w, h, () => [0, 0, 0, 0]),
+  };
+  assert.equal(toCanvas(SAMPLE, mockCanvas(() => ctx), options), true);
+  return pixels;
+}
+
+/** Rasterize the two element forms that `toSVG` writes. */
+function svgPixels(options) {
+  const { pixelWidth, pixelHeight } = normalizeOptions(SAMPLE, options);
+  const { pixels, paint } = blankRaster(pixelWidth, pixelHeight);
+  const svg = toSVG(SAMPLE, options);
+  for (const [element] of svg.matchAll(/<(rect|path) [^>]*\/>/g)) {
+    const fill = parseColor(element.match(/fill="([^"]*)"/)[1]);
+    const change = (old) => over(fill, old);
+    if (element.startsWith('<rect')) {
+      paint(0, 0, pixelWidth, pixelHeight, change);
+      continue;
+    }
+    for (const [, x, y, w, h] of element.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)h-\d+z/g)) {
+      paint(Number(x), Number(y), Number(w), Number(h), change);
+    }
+  }
+  return pixels;
+}
+
+async function pngPixels(options) {
+  const chunks = readChunks(await toPNG(SAMPLE, options));
+  const data = (type) => chunks.find((c) => c.type === type)?.data;
+  const view = new DataView(data('IHDR').buffer, data('IHDR').byteOffset);
+  const width = view.getUint32(0);
+  const height = view.getUint32(4);
+  const raw = inflate(data('IDAT'), 'IDAT');
+  const bytesPerRow = (width + 7) >> 3;
+  return Array.from({ length: width * height }, (_, i) => {
+    const x = i % width;
+    const byte = raw[Math.floor(i / width) * (bytesPerRow + 1) + 1 + (x >> 3)];
+    const index = (byte >> (7 - (x & 7))) & 1;
+    return [...data('PLTE').subarray(index * 3, index * 3 + 3), data('tRNS')?.[index] ?? 255];
+  });
+}
+
+test('transparency: ImageData, PNG, Canvas 2D and SVG give the same pixels', async () => {
+  for (const colors of ALPHA_CASES) {
+    const options = { scale: 2, margin: 1, ...colors };
+    const image = toImageData(SAMPLE, options);
+    const expected = [];
+    for (let y = 0; y < image.height; y++) {
+      for (let x = 0; x < image.width; x++) {
+        const set = SAMPLE.get(Math.floor(x / 2) - 1, Math.floor(y / 2) - 1);
+        expected.push(visible(parseColor(set ? colors.dark : colors.light)));
+        assert.deepEqual(visible(pixelAt(image, x, y)), expected.at(-1), JSON.stringify(colors));
+      }
+    }
+    for (const [name, pixels] of [
+      ['png', await pngPixels(options)],
+      ['canvas', canvasPixels(options)],
+      ['svg', svgPixels(options)],
+    ]) {
+      assert.deepEqual(pixels.map(visible), expected, `${name} ${JSON.stringify(colors)}`);
+    }
+  }
+});
+
+test('transparency: SVG does not put a background below an unknown dark colour', () => {
+  const svg = toSVG(SAMPLE, { dark: 'hsla(0, 100%, 50%, 0.5)' });
+  assert.ok(!svg.includes('<rect'));
+  assert.equal((svg.match(/<path /g) || []).length, 2);
+});
+
+/** The `uDark` and `uLight` values that the WebGL2 backend uploads. */
+function webglColors(options, attributes) {
+  const uniforms = [];
+  const gl = new Proxy({}, {
+    get(_, name) {
+      if (name === 'getContextAttributes') return () => attributes;
+      if (name === 'uniform4f') return (location, ...rgba) => uniforms.push(rgba);
+      if (typeof name === 'string' && /^[A-Z0-9_]+$/.test(name)) return 1;
+      return () => ({});
+    },
+  });
+  assert.equal(renderToCanvasWebGL(SAMPLE, mockCanvas(() => gl), options), true);
+  return uniforms;
+}
+
+test('transparency: WebGL2 uploads colours in the alpha form of its context', () => {
+  const options = { dark: '#ff000080', light: '#0000ff00' };
+  const a = 128 / 255;
+  const straight = [[1, 0, 0, a], [0, 0, 1, 0]];
+  assert.deepEqual(webglColors(options, { alpha: true, premultipliedAlpha: false }), straight);
+  assert.deepEqual(webglColors(options, { alpha: true, premultipliedAlpha: true }),
+    [[a, 0, 0, a], [0, 0, 0, 0]]);
+  // Without an alpha channel, the context ignores `premultipliedAlpha`.
+  assert.deepEqual(webglColors(options, { alpha: false, premultipliedAlpha: true }), straight);
+});
+
+test('transparency: WebGPU uploads premultiplied colours for each alpha', async () => {
+  // A new module instance has no device cached from an earlier test.
+  const { renderToCanvasWebGPU } = await import('../src/js/render/webgpu.js?transparency');
+  let style = null;
+  const anything = new Proxy({}, {
+    // `then` stays undefined so that awaiting the mock returns the mock itself.
+    get: (_, name) => (name === 'then' ? undefined : () => anything),
+  });
+  const device = new Proxy({
+    limits: {},
+    lost: null,
+    pushErrorScope: null,
+    createShaderModule: () => ({}),
+    queue: {
+      writeTexture() {},
+      writeBuffer: (buffer, offset, data) => { style = Array.from(data.slice(0, 8)); },
+      submit() {},
+    },
+  }, { get: (target, name) => (name in target ? target[name] : name === 'then' ? undefined : () => anything) });
+  const gpu = {
+    requestAdapter: async () => ({ requestDevice: async () => device }),
+    getPreferredCanvasFormat: () => 'bgra8unorm',
+  };
+
+  for (const colors of ALPHA_CASES) {
+    const canvas = mockCanvas(() => anything);
+    const rendered = await withBrowserGlobals({ navigator: { gpu } }, () =>
+      renderToCanvasWebGPU(SAMPLE, canvas, colors));
+    assert.equal(rendered, true);
+    const expected = [colors.dark, colors.light].flatMap((colour) => {
+      const [r, g, b, a] = parseColor(colour);
+      return [r, g, b, 255].map((c) => Math.fround((c / 255) * (a / 255)));
+    });
+    assert.deepEqual(style, expected, JSON.stringify(colors));
   }
 });
 
