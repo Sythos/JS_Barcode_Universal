@@ -130,6 +130,18 @@ fixed header, subfile designator and Table D.3 elements back into the
 same structured fields `encodeAAMVA` accepted, including the version and
 truncation-code defaults `buildAAMVA` fills in when they're omitted.
 
+The builder and the parser accept AAMVA versions `02` to `10`. The parser
+examines the header and each subfile descriptor. It rejects a payload if:
+
+- a numeric header field does not have the correct width;
+- a subfile type is not `DL`, `ID` or a jurisdiction `Z` type;
+- a subfile does not start at the end of the previous item;
+- a declared length is not equal to the length of the complete subfile;
+- data follows the last subfile.
+
+The parser accepts more than one subfile. It returns the fields of the `DL` or
+`ID` subfile only.
+
 This is a structured-data builder — the same kind of tool a real issuing
 authority's own card-personalization system, or a business testing its
 own age-verification/barcode scanner against the standard, needs. It
