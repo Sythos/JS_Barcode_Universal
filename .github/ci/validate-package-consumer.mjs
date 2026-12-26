@@ -110,11 +110,65 @@ if (manifest.name !== ${JSON.stringify(packageName)}) throw new Error('package.j
   writeFileSync(join(consumerRoot, 'consumer.mjs'), jsConsumer);
   run(process.execPath, ['consumer.mjs'], { cwd: consumerRoot });
 
+  // Import and call the PostBar and DX Film Edge functions by name.
+  // The same source runs as JavaScript and compiles as TypeScript.
+  const namedConsumers = [packageName, `${packageName}/oned`].map((specifier, index) => {
+    const source = `
+import {
+  encodePostBarC10, encodePostBarD22, encodePostBarG12, decodePostBar,
+  encodeDXFilmEdge, decodeDXFilmEdge, decodeDXFilmEdgeMatrix,
+} from ${JSON.stringify(specifier)};
+
+const postBarSymbols = [
+  encodePostBarC10({ postalCode: 'K1S5B6', machineId: '2010' }),
+  encodePostBarD22({ postalCode: 'K1S5B6', addressLocator: 'A1B2', customerInfo: 'HELLO WORLD' }),
+  encodePostBarG12({ countryCode: '180', postalCode: '91266   ' }),
+];
+for (const symbol of postBarSymbols) {
+  if (decodePostBar(symbol).length !== 1) throw new Error('PostBar round trip failed');
+}
+const film = encodeDXFilmEdge({ productCode: 79, generation: 7 });
+if (decodeDXFilmEdge(film.scale(3))[0]?.productCode !== 79) throw new Error('DX Film Edge round trip failed');
+if (decodeDXFilmEdgeMatrix(film)?.generation !== 7) throw new Error('DX Film Edge matrix round trip failed');
+`;
+    writeFileSync(join(consumerRoot, `named${index}.mjs`), source);
+    writeFileSync(join(consumerRoot, `named${index}.ts`), source);
+    run(process.execPath, [`named${index}.mjs`], { cwd: consumerRoot });
+    return `named${index}.ts`;
+  });
+
+  // Collect the runtime export names of each entry point.
+  const surfaceScript = `
+const surface = {};
+for (const specifier of ${JSON.stringify(jsSpecifiers)}) {
+  if (specifier.endsWith('/package.json')) continue;
+  surface[specifier] = Object.keys(await import(specifier));
+}
+process.stdout.write(JSON.stringify(surface));
+`;
+  writeFileSync(join(consumerRoot, 'surface.mjs'), surfaceScript);
+  const surface = JSON.parse(run(process.execPath, ['surface.mjs'], { cwd: consumerRoot }));
+
   // 4. TypeScript consumer: import the root and every subpath.
   const tsImports = specifiers
     .map((specifier, index) => `import * as module${index} from ${JSON.stringify(specifier)};\nvoid module${index};`)
     .join('\n');
+  // The declared value names must be equal to the runtime export names.
+  // The named import fails for a runtime name without a declaration.
+  // The empty record fails for a declaration without a runtime export.
+  const tsSurface = specifiers
+    .map((specifier, index) => {
+      const names = surface[specifier];
+      if (!names) return '';
+      const imports = names.map((name) => `${name} as runtime${index}_${name}`).join(', ');
+      const union = names.map((name) => JSON.stringify(name)).join(' | ');
+      return `import { ${imports} } from ${JSON.stringify(specifier)};
+const declared${index}: Record<Exclude<keyof typeof module${index}, ${union}>, never> = {};
+void declared${index};`;
+    })
+    .join('\n');
   const tsConsumer = `${tsImports}
+${tsSurface}
 import { decode, encode, listFormats } from ${JSON.stringify(packageName)};
 import type { DecodeResult } from ${JSON.stringify(packageName)};
 
@@ -169,6 +223,7 @@ void [results, postalCode, productCode, text, postBar, encodePostBarC10, encodeM
     '--moduleResolution', 'nodenext',
     '--target', 'es2022',
     'consumer.ts',
+    ...namedConsumers,
     'bundle-consumer.ts',
     ...exportChecks,
   ], { cwd: consumerRoot });
