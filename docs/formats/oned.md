@@ -19,7 +19,7 @@ needs to be printed or displayed at a useful height.
 | Code 39 | `code39` | ✅ | ✅ | Optional modulo-43 check character and Full ASCII writer mode. |
 | Code 93 | `code93` | ✅ | ✅ | Checksum and start/stop grammar are validated. |
 | ITF | `itf` | ✅ | ✅ | Interleaved 2 of 5; the generic reader rejects very short ambiguous reads. |
-| ITF-14 | `itf14` | ✅ | ✅ | Fixed-length ITF-14 writer; it rejects an invalid supplied check digit. The shared reader reports the base `itf` format. |
+| ITF-14 | `itf14` | ✅ | ✅ | Fixed-length ITF-14 writer; it rejects an invalid supplied check digit. The shared reader reports the base `itf` format. The `itf14` decode filter accepts only fourteen digits with a valid check digit. |
 | ITF-6 | `itf6` | ✅ | ✅ | JIS X 0502 add-on: ITF fixed at six digits with a mandatory check digit; kept as its own `itf6` id, reported alongside `itf` rather than replacing it. |
 | Code 25 / Standard 2 of 5 | `standard2of5` | ✅ | ✅ | Canonical Industrial frame in this SDK; `code2of5` is an alias. |
 | Industrial 2 of 5 | `industrial2of5` | ✅ | ✅ | Two-wide-bar digit grammar with optional modulo-10 check digit. |

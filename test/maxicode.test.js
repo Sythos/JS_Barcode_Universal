@@ -76,6 +76,32 @@ test('MaxiCode numeric shift returns one byte for each of its nine digits', () =
   assert.deepEqual([...mixed.bytes], [65, 48, 48, 48, 48, 48, 48, 48, 48, 49, 66]);
 });
 
+test('MaxiCode keeps shifted codeword 33 at the primary message boundary', () => {
+  // U+00DC and U+00FC are a shift followed by codeword 33 (Code Sets C and D).
+  // The prefixes of 6 to 9 characters move this pair across codewords 8 to 10.
+  for (const mode of [4, 5]) {
+    for (const shifted of ['Ü', 'ü']) {
+      for (let length = 6; length <= 9; length++) {
+        for (const suffix of ['', 'B']) {
+          const text = 'A'.repeat(length) + shifted + suffix;
+          assert.equal(decodeMaxiCode(encodeMaxiCode(text, { mode })).text, text, `mode ${mode}: ${text}`);
+        }
+      }
+    }
+  }
+});
+
+test('MaxiCode removes real padding around the primary message boundary', () => {
+  for (const mode of [4, 5]) {
+    for (const length of [0, 1, 8, 9, 10]) {
+      const text = 'A'.repeat(length);
+      const decoded = decodeMaxiCode(encodeMaxiCode(text, { mode }));
+      assert.equal(decoded.text, text);
+      assert.equal(decoded.bytes.length, length);
+    }
+  }
+});
+
 test('root decoder falls back to global binarization for rendered MaxiCode', () => {
   const image = toImageData(encodeMaxiCode('BUNDLE SMOKE Ä', { mode: 4 }));
   for (const binarizer of ['auto', 'hybrid']) {

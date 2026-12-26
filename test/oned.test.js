@@ -511,6 +511,38 @@ test('an unrestricted decode returns exactly one result per symbol', async () =>
   }
 });
 
+test('the itf14 filter reads a valid ITF-14 symbol as itf', async () => {
+  const { encode, decode, toImageData } = await import('../src/index.js');
+  const image = toImageData(encode('12345678901231', { format: 'itf14' }), { scale: 3, margin: 6 });
+
+  for (const formats of [['itf14'], ['ITF14'], ['itf14', 'code128'], ['itf14', 'itf6'], ['itf14', 'itf']]) {
+    const results = decode(image, { formats });
+    assert.deepEqual(
+      results.map((r) => `${r.format}:${r.text}`), ['itf:12345678901231'], formats.join(),
+    );
+  }
+});
+
+test('the itf14 filter rejects a wrong length or check digit', () => {
+  const invalid = [
+    '12345678901232', // wrong check digit
+    '123457', // valid check digit, 6 digits
+    '123456789012', // 12 digits
+    '1234567890123452', // 16 digits
+  ];
+  for (const payload of invalid) {
+    const image = stretch(encodeITF(payload));
+    assert.deepEqual(decodeOneD(image, { formats: ['itf14'] }), [], payload);
+    // The itf filter has no ITF-14 restriction.
+    assert.equal(decodeOneD(image, { formats: ['itf14', 'itf'] })[0]?.text, payload);
+  }
+});
+
+test('the itf14 filter does not change an itf6 read', () => {
+  const results = decodeOneD(stretch(encodeITF6('12345')), { formats: ['itf14', 'itf6'] });
+  assert.deepEqual(results.map((r) => r.format), ['itf6']);
+});
+
 test('ITF rejects a fragment with no stop pattern', () => {
   // Two digits' worth of interleaved bars, with nothing after them. Before the
   // fix this decoded happily; a real symbol always ends in a stop pattern.
