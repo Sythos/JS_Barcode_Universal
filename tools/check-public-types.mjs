@@ -63,7 +63,7 @@ for (const file of [join(SOURCE, 'index.d.ts'), ...walk(join(SOURCE, 'ts'))]) {
 }
 
 // Usage checks: compile typical calls against the copied declarations.
-const usageChecks = ['encode-options.ts', 'compactpdf417.ts'].map((name) => {
+const usageChecks = ['encode-options.ts', 'compactpdf417.ts', 'decode-results.ts'].map((name) => {
   const target = join(TEMP, 'check', name);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(

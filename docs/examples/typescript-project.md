@@ -55,13 +55,22 @@ if (!first || first.text !== payload) {
 console.log(first.format, first.text);
 ```
 
-`DecodeResult` contains required `format` and `text` fields plus optional
-metadata. A consumer should narrow optional fields before using them:
+`DecodeResult` is one shared type for all formats. Only `format` is required.
+Narrow the optional fields before you use them:
 
 ```ts
 const rotation = first.rotation ?? 0;
 const confidence = first.confidence ?? null;
 console.log({ rotation, confidence });
+```
+
+Some fields have a different value type for each format. A check of `format`
+does not narrow these fields. Use `typeof` to narrow the value:
+
+```ts
+if (first.format === 'microqr' && typeof first.version === 'string') {
+  console.log(first.version); // 'M1' | 'M2' | 'M3' | 'M4'
+}
 ```
 
 Optional camera evidence is not a guarantee that a business action is safe.
