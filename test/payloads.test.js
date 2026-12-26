@@ -55,7 +55,7 @@ function stretch(matrix, scale = 3, height = 20) {
   return out;
 }
 
-test('vCard: builds a correctly escaped RFC 6350 block and round-trips through QR', () => {
+test('vCard: builds a correctly escaped RFC 2426 block and round-trips through QR', () => {
   const text = buildVCard({
     firstName: 'Mario', lastName: 'Rossi, Jr;\\', organization: 'Sythos',
     phones: ['+391234567890', { number: '+390612345', type: 'WORK' }],
@@ -94,6 +94,59 @@ test('vCard: parseVCard reverses buildVCard, decodeVCard round-trips through QR'
 
   const matrix = encodeVCard(fields);
   assert.deepEqual(decodeVCard(matrix), fields);
+});
+
+test('vCard: CRLF, LF and CR in a value are one line break', () => {
+  for (const eol of ['\r\n', '\n', '\r']) {
+    const text = buildVCard({ firstName: 'A', note: `x${eol}EMAIL:y`, phones: [`1${eol}2`] });
+    assert.match(text, /NOTE:x\\nEMAIL:y\r\n/);
+    assert.deepEqual(parseVCard(text), {
+      firstName: 'A', phones: [{ number: '1\n2', type: 'CELL' }], note: 'x\nEMAIL:y',
+    });
+  }
+});
+
+test('vCard: parser accepts CRLF, LF and CR line separators', () => {
+  const text = buildVCard({ firstName: 'A', title: 'T' });
+  for (const eol of ['\r\n', '\n', '\r']) {
+    assert.deepEqual(parseVCard(text.replaceAll('\r\n', eol) + eol), { firstName: 'A', title: 'T' });
+  }
+});
+
+test('vCard: TYPE values come from a closed list', () => {
+  for (const type of ['BOGUS', '', 'CELL\r\nEMAIL:x@y', 'CELL:x', 'CELL;PREF', 'WORK,work']) {
+    assert.throws(() => buildVCard({ firstName: 'A', phones: [{ number: '1', type }] }), EncodeError, type);
+    assert.throws(() => buildVCard({ firstName: 'A', address: { type } }), EncodeError, type);
+  }
+  assert.throws(() => buildVCard({ firstName: 'A', address: { type: 'CELL' } }), EncodeError);
+
+  const fields = {
+    firstName: 'A', phones: [{ number: '1', type: 'work,Voice' }], address: { type: 'home', city: 'Roma' },
+  };
+  assert.deepEqual(parseVCard(buildVCard(fields)), fields);
+});
+
+test('vCard: parser rejects invalid or duplicate parameters', () => {
+  const card = (line) => ['BEGIN:VCARD', 'VERSION:3.0', line, 'END:VCARD'].join('\r\n');
+  const bad = [
+    'TEL;TYPE=BOGUS:1', 'TEL;TYPE=:1', 'TEL;TYPE=CELL;TYPE=HOME:1', 'TEL;PREF:1',
+    'ADR;TYPE=CELL:;;a;;;;', 'EMAIL;TYPE=HOME:a@b', 'NOTE;CHARSET=UTF-8:x',
+  ];
+  for (const line of bad) assert.throws(() => parseVCard(card(line)), FormatError, line);
+});
+
+test('vCard: parser requires a complete version 3.0 envelope', () => {
+  const bad = [
+    [], ['hello'], ['TEL:1'],
+    ['VERSION:3.0', 'N:A;;;;', 'END:VCARD'],
+    ['BEGIN:VCARD', 'VERSION:3.0', 'N:A;;;;'],
+    ['BEGIN:VCARD', 'N:A;;;;', 'END:VCARD'],
+    ['BEGIN:VCARD', 'VERSION:4.0', 'END:VCARD'],
+    ['BEGIN:VCARD', 'VERSION:3.0', 'VERSION:3.0', 'END:VCARD'],
+    ['BEGIN:VCARD', 'VERSION:3.0', 'END:VCARD', 'TEL:1'],
+    ['BEGIN:VCARD', 'VERSION:3.0', 'END:VCARD', 'BEGIN:VCARD', 'VERSION:3.0', 'END:VCARD'],
+  ];
+  for (const lines of bad) assert.throws(() => parseVCard(lines.join('\r\n')), FormatError, lines.join('|'));
 });
 
 test('VIN: check digit matches a known-good reference VIN', () => {
