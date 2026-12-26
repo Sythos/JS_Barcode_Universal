@@ -513,6 +513,42 @@ test('Swiss QR-bill: parser rejects bad checksums and malformed fields', () => {
   assert.throws(() => parseSwissQR(non.join('\r\n')), FormatError);
 });
 
+const SWISS_QR_IBAN = 'CH4431999123000889012';
+const SWISS_STANDARD_IBAN = SWISS_BASE.iban;
+const SWISS_REFERENCES = {
+  QRR: { input: '21000000000313947143000901', line: '210000000003139471430009017' },
+  SCOR: { input: 'RF18539007547034', line: 'RF18539007547034' },
+  NON: { input: undefined, line: '' },
+};
+
+for (const [iban, referenceType, allowed] of [
+  [SWISS_QR_IBAN, 'QRR', true],
+  [SWISS_QR_IBAN, 'SCOR', false],
+  [SWISS_QR_IBAN, 'NON', false],
+  [SWISS_STANDARD_IBAN, 'QRR', false],
+  [SWISS_STANDARD_IBAN, 'SCOR', true],
+  [SWISS_STANDARD_IBAN, 'NON', true],
+]) {
+  const kind = iban === SWISS_QR_IBAN ? 'QR-IBAN' : 'standard IBAN';
+  test(`Swiss QR-bill: builder and parser ${allowed ? 'accept' : 'reject'} ${referenceType} with a ${kind}`, () => {
+    const { input, line } = SWISS_REFERENCES[referenceType];
+    const fields = { ...SWISS_BASE, iban, currency: 'CHF', referenceType, ...(input ? { reference: input } : {}) };
+    // The payload for the parser does not come from the builder, which refuses the invalid pairs.
+    const lines = buildSwissQR(SWISS_BASE).split('\r\n');
+    lines[3] = iban;
+    lines[27] = referenceType;
+    lines[28] = line;
+    const text = lines.join('\r\n');
+    if (allowed) {
+      assert.equal(buildSwissQR(fields), text);
+      assert.deepEqual(parseSwissQR(text), fields);
+    } else {
+      assert.throws(() => buildSwissQR(fields), EncodeError);
+      assert.throws(() => parseSwissQR(text), FormatError);
+    }
+  });
+}
+
 test('AAMVA: builds the fixed header, subfile designator and mandatory elements, round-trips through PDF417', () => {
   const fields = {
     iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
