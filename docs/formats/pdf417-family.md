@@ -130,6 +130,17 @@ fixed header, subfile designator and Table D.3 elements back into the
 same structured fields `encodeAAMVA` accepted, including the version and
 truncation-code defaults `buildAAMVA` fills in when they're omitted.
 
+The two functions apply these rules to keep the data unambiguous:
+
+- A value must contain ASCII characters only.
+- A value must not contain a control character (codes 0 to 31, and 127).
+  This rule includes the LF, RS and CR separators.
+- `parseAAMVA` rejects an element ID that occurs more than one time.
+- A mandatory element must not be empty.
+
+`buildAAMVA` throws `EncodeError` and `parseAAMVA` throws `FormatError` when
+the data does not obey a rule.
+
 This is a structured-data builder — the same kind of tool a real issuing
 authority's own card-personalization system, or a business testing its
 own age-verification/barcode scanner against the standard, needs. It
