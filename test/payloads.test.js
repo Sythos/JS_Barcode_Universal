@@ -536,3 +536,96 @@ test('AAMVA: rejects non-ASCII characters before encoding and keeps the subfile 
   assert.equal(length, new TextEncoder().encode(text.slice(31)).length);
   assert.equal(length, text.length - 31);
 });
+
+const AAMVA_BASE = {
+  iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
+  expirationDate: '01012030', lastName: 'ROSSI', firstName: 'MARIO',
+  issueDate: '01012024', dateOfBirth: '01011990', sex: '1', eyeColor: 'BRO', height: '178 cm',
+  street1: 'VIA ROMA 1', city: 'ROMA', state: 'RM', postalCode: '00100',
+  customerId: 'X1234567', documentDiscriminator: 'DOC0001', country: 'USA',
+};
+
+/** Replaces the characters of `text` that start at `start`. */
+function patch(text, start, value) {
+  return text.slice(0, start) + value + text.slice(start + value.length);
+}
+
+/** Builds a payload with a correct designator table for the given [type, body] subfiles. */
+function aamvaPayload(subfiles) {
+  let offset = 21 + subfiles.length * 10;
+  let table = '';
+  for (const [type, body] of subfiles) {
+    table += type + String(offset).padStart(4, '0') + String(body.length).padStart(4, '0');
+    offset += body.length;
+  }
+  const count = String(subfiles.length).padStart(2, '0');
+  return `@\n\x1e\rANSI 9999991000${count}${table}${subfiles.map(([, body]) => body).join('')}`;
+}
+
+test('AAMVA: builds and parses versions 02 to 10 and rejects other header values', () => {
+  for (const aamvaVersion of ['02', '03', '04', '05', '06', '07', '08', '09', '10']) {
+    assert.equal(parseAAMVA(buildAAMVA({ ...AAMVA_BASE, aamvaVersion })).aamvaVersion, aamvaVersion);
+  }
+  assert.equal(parseAAMVA(buildAAMVA({ ...AAMVA_BASE, documentType: 'ID' })).documentType, 'ID');
+  for (const override of [
+    { aamvaVersion: '01' }, { aamvaVersion: '11' }, { aamvaVersion: '100' }, { aamvaVersion: '2' },
+    { jurisdictionVersion: '' }, { jurisdictionVersion: '000' }, { jurisdictionVersion: 'AB' },
+    { documentType: 'XX' }, { documentType: 'DLX' },
+    { street1: 'A'.repeat(10000) }, { city: 'ROMA\r' }, { city: 'ROMA\nDAJXX' },
+  ]) {
+    assert.throws(() => buildAAMVA({ ...AAMVA_BASE, ...override }), EncodeError);
+  }
+});
+
+test('AAMVA: parseAAMVA rejects malformed header and designator fields', () => {
+  const text = buildAAMVA(AAMVA_BASE);
+  const length = text.length - 31;
+  const bad = {
+    iin: patch(text, 9, '99999A'),
+    oldVersion: patch(text, 15, '01'),
+    futureVersion: patch(text, 15, '11'),
+    textVersion: patch(text, 15, 'AB'),
+    jurisdictionVersion: patch(text, 17, 'AB'),
+    noEntries: patch(text, 19, '00'),
+    textEntries: patch(text, 19, 'A1'),
+    tooManyEntries: patch(text, 19, '02'),
+    type: patch(patch(text, 21, 'XX'), 31, 'XX'),
+    hexOffset: patch(text, 23, '0x1F'),
+    wrongOffset: patch(text, 23, '0032'),
+    textLength: patch(text, 27, ' 1e2'),
+    oversized: patch(text, 27, '9999'),
+    longByOne: patch(text, 27, String(length + 1).padStart(4, '0')),
+    shortByOne: patch(text, 27, String(length - 1).padStart(4, '0')),
+    truncated: text.slice(0, -1),
+    truncatedDesignator: text.slice(0, 27),
+    trailingData: `${text}JUNK\r`,
+  };
+  for (const [name, payload] of Object.entries(bad)) {
+    assert.throws(() => parseAAMVA(payload), FormatError, name);
+  }
+});
+
+test('AAMVA: parseAAMVA validates every subfile of a multi-subfile payload', () => {
+  const single = buildAAMVA(AAMVA_BASE);
+  const dl = single.slice(31);
+  const zv = 'ZVZVA01\r';
+
+  const text = aamvaPayload([['DL', dl], ['ZV', zv]]);
+  assert.deepEqual(parseAAMVA(text), parseAAMVA(single));
+  assert.deepEqual(parseAAMVA(aamvaPayload([['ZV', zv], ['DL', dl]])), parseAAMVA(single));
+
+  // The second designator starts at character 31: type, offset at 33, length at 37.
+  const bad = {
+    truncatedLast: text.slice(0, -2),
+    oversizedLast: patch(text, 37, '9999'),
+    secondOffset: patch(text, 33, '0000'),
+    secondType: patch(text, 31, 'XX'),
+    typeMismatch: aamvaPayload([['DL', dl], ['ZV', 'ZZZVA01\r']]),
+    mergedSubfiles: aamvaPayload([['DL', dl + zv]]),
+    twoDocuments: aamvaPayload([['DL', dl], ['DL', dl]]),
+    noDocument: aamvaPayload([['ZV', zv]]),
+  };
+  for (const [name, payload] of Object.entries(bad)) {
+    assert.throws(() => parseAAMVA(payload), FormatError, name);
+  }
+});
