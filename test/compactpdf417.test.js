@@ -47,6 +47,30 @@ test('Compact PDF417 round-trips Text, Numeric and Byte payloads', () => {
   }
 });
 
+test('Compact PDF417 encodes a number array as the same bytes in a Uint8Array', () => {
+  const bytes = [0, 65, 127, 128, 200, 255];
+  for (const compaction of [undefined, 'auto', 'byte']) {
+    const options = { compaction, columns: 3, rows: 8, rowHeight: 3 };
+    const fromArray = encodeCompactPDF417(bytes, options);
+    const fromTyped = encodeCompactPDF417(Uint8Array.from(bytes), options);
+    assert.deepEqual(fromArray.compactPdf417.codewords, fromTyped.compactPdf417.codewords);
+    assert.deepEqual(Array.from(decodeCompactPDF417(fromArray).bytes), bytes);
+  }
+});
+
+test('Compact PDF417 rejects invalid number array input', () => {
+  const invalid = [[-1], [256], [1.5], [NaN], [Infinity], ['65'], [null], [65, , 66]];
+  for (const value of invalid) {
+    for (const compaction of ['auto', 'byte', 'text', 'numeric']) {
+      assert.throws(() => encodeCompactPDF417(value, { compaction }),
+        { name: 'EncodeError', message: /array element \d+ must be an integer in 0\.\.255/ });
+    }
+  }
+  for (const compaction of ['text', 'numeric']) {
+    assert.throws(() => encodeCompactPDF417([65, 66], { compaction }), { name: 'EncodeError' });
+  }
+});
+
 test('Compact PDF417 has the expected two-column overhead reduction', () => {
   const compact = encodeCompactPDF417('WIDTH TEST', { columns: 3, rows: 8, rowHeight: 3 });
   const normal = encodePDF417('WIDTH TEST', { columns: 3, rows: 8, rowHeight: 3 });

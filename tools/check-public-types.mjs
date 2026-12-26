@@ -62,10 +62,10 @@ for (const file of [join(SOURCE, 'index.d.ts'), ...walk(join(SOURCE, 'ts'))]) {
   cpSync(file, target);
 }
 
-// Usage check: compile typical calls against the copied declarations.
-mkdirSync(join(TEMP, 'check'), { recursive: true });
-const usageChecks = ['encode-options.ts', 'decode-results.ts'].map((name) => {
+// Usage checks: compile typical calls against the copied declarations.
+const usageChecks = ['encode-options.ts', 'compactpdf417.ts', 'decode-results.ts'].map((name) => {
   const target = join(TEMP, 'check', name);
+  mkdirSync(dirname(target), { recursive: true });
   writeFileSync(
     target,
     readFileSync(join(ROOT, 'test', 'typecheck', name), 'utf8').replace('../../src/index.js', '../index.js'),
