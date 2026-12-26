@@ -95,7 +95,15 @@ const image = root.toImageData(matrix, { scale: 3, quiet: 2 });
 const results = root.decode(image, { formats: ['qr'], binarizer: 'global' });
 if (!results.some((result) => result.text === 'consumer smoke')) throw new Error('round trip failed');
 const bundle = await import(${JSON.stringify(`${packageName}/bundle`)});
-if (typeof bundle.encode !== 'function' || typeof bundle.decode !== 'function') throw new Error('bundle API missing');
+const { default: bundleDefault, encode, decode, toImageData, encodePostBarC10 } = bundle;
+for (const name of Object.keys(root)) {
+  if (!(name in bundle)) throw new Error('missing bundle export: ' + name);
+  if (bundleDefault[name] !== bundle[name]) throw new Error('default export differs: ' + name);
+}
+const postBar = encodePostBarC10({ postalCode: 'K1S5B6', machineId: '3101' });
+const structured = decode(toImageData(postBar, { scale: 4, quiet: 4 }), { formats: ['postbarc10'] });
+if (structured[0]?.postalCode !== 'K1S5B6' || 'text' in structured[0]) throw new Error('structured decode failed');
+if (typeof encode !== 'function') throw new Error('bundle API missing');
 const manifest = createRequire(import.meta.url)(${JSON.stringify(`${packageName}/package.json`)});
 if (manifest.name !== ${JSON.stringify(packageName)}) throw new Error('package.json export is wrong');
 `;
@@ -119,6 +127,38 @@ void formats;
 void encode;
 `;
   writeFileSync(join(consumerRoot, 'consumer.ts'), tsConsumer);
+
+  // The declarations must list the same value exports as the runtime module.
+  // A missing name or an additional name in the object literal is a type error.
+  const exportChecks = [packageName, `${packageName}/bundle`].map((specifier, index) => {
+    const listNames = `console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(specifier)}))));`;
+    const names = JSON.parse(run(process.execPath, ['--input-type=module', '-e', listNames], { cwd: consumerRoot }));
+    const file = `exports${index}.ts`;
+    writeFileSync(join(consumerRoot, file), `import * as api from ${JSON.stringify(specifier)};
+export const names: Record<keyof typeof api, true> = {
+${names.map((name) => `  ${JSON.stringify(name)}: true,`).join('\n')}
+};
+`);
+    return file;
+  });
+
+  // Default import, named imports and structured results from the bundle path.
+  writeFileSync(join(consumerRoot, 'bundle-consumer.ts'), `
+import bundle, { decode, decodeStrict, encodePostBarC10, encodeMaxiCode } from ${JSON.stringify(`${packageName}/bundle`)};
+import type { DecodeResult, PostBarDecodeResult } from ${JSON.stringify(`${packageName}/bundle`)};
+
+declare const image: { data: Uint8ClampedArray; width: number; height: number };
+
+const results: DecodeResult[] = bundle.decode(image);
+const first: DecodeResult = decodeStrict(image);
+const postalCode: string | undefined = first.postalCode;
+const productCode: number | undefined = decode(image)[0]?.productCode;
+// @ts-expect-error text is optional
+const text: string = first.text;
+declare const postBar: PostBarDecodeResult;
+void [results, postalCode, productCode, text, postBar, encodePostBarC10, encodeMaxiCode, bundle.encode];
+`);
+
   run(process.execPath, [
     TSC,
     '--ignoreConfig',
@@ -129,6 +169,8 @@ void encode;
     '--moduleResolution', 'nodenext',
     '--target', 'es2022',
     'consumer.ts',
+    'bundle-consumer.ts',
+    ...exportChecks,
   ], { cwd: consumerRoot });
 
   console.log(`Packed package consumer checks passed: ${packInfo.files.length} files, ${specifiers.length} entry points.`);
