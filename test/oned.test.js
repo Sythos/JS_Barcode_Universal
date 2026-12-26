@@ -46,6 +46,7 @@ import {
   encodeITF, encodeITF14, encodeITF6, encodeCodabar, encodeCode11,
   encodeMSI, encodePharmacode, ean13CheckDigit,
 } from '../src/js/oned/writers.js';
+import { decode, encode } from '../src/index.js';
 import { decodeOneD } from '../src/js/oned/reader.js';
 import { decodeCode128Values } from '../src/js/stacked128/common.js';
 import { decodeCode16K, encodeCode16K } from '../src/js/code16k/index.js';
@@ -64,6 +65,23 @@ function stretch(matrix, scale = 3, height = 20) {
   }
   return out;
 }
+
+const INHERITED_NAMES = [...Object.getOwnPropertyNames(Object.prototype), 'prototype'];
+
+test('encode() rejects inherited property names as formats', () => {
+  for (const format of INHERITED_NAMES) {
+    for (const payload of ['123', 123, {}]) {
+      assert.throws(() => encode(payload, { format }), EncodeError, format);
+    }
+  }
+});
+
+test('decode() ignores inherited property names as formats', () => {
+  const image = { data: new Uint8ClampedArray(64 * 16 * 4).fill(255), width: 64, height: 16 };
+  for (const format of INHERITED_NAMES) {
+    assert.deepEqual(decode(image, { formats: [format] }), [], format);
+  }
+});
 
 test('pattern tables satisfy every structural invariant', () => {
   const problems = validateTables();
