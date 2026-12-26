@@ -66,6 +66,8 @@ const DATA_ELEMENT_SEPARATOR = '\n'; // LF, ASCII 0x0A
 const RECORD_SEPARATOR = '\x1e'; // RS, ASCII 0x1E
 const SEGMENT_TERMINATOR = '\r'; // CR, ASCII 0x0D
 const COMPLIANCE_INDICATOR = '@';
+// The separators are control characters. A value must not contain a control character.
+const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/;
 
 export interface AAMVAFields {
   /** 6-digit Issuer Identification Number assigned to the issuing jurisdiction by AAMVA. */
@@ -160,7 +162,10 @@ function buildSubfileElements(fields: AAMVAFields): string {
   ];
   return elements
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
-    .map(([id, value]) => id + value)
+    .map(([id, value]) => {
+      if (CONTROL_CHARACTER.test(value)) throw new EncodeError(`AAMVA: element ${id} must not contain control characters`);
+      return id + value;
+    })
     .join(DATA_ELEMENT_SEPARATOR) + DATA_ELEMENT_SEPARATOR;
 }
 
@@ -171,6 +176,9 @@ export function buildAAMVA(fields: AAMVAFields): string {
   const aamvaVersion = fields.aamvaVersion ?? '10';
   const jurisdictionVersion = fields.jurisdictionVersion ?? '00';
   const documentType = fields.documentType ?? 'DL';
+  if (CONTROL_CHARACTER.test(`${aamvaVersion}${jurisdictionVersion}${documentType}`)) {
+    throw new EncodeError('AAMVA: header values must not contain control characters');
+  }
 
   const subfileBody = documentType + buildSubfileElements(fields) + SEGMENT_TERMINATOR;
   const subfileLength = subfileBody.length;
@@ -198,7 +206,8 @@ const HEADER_LENGTH = 21;
  * Parses an AAMVA DL/ID payload (as built by `buildAAMVA`) back into
  * structured fields, using the same fixed header/designator/subfile
  * layout. Scoped to a single-subfile ("DL"/"ID" only) symbol, matching
- * what `buildAAMVA` itself produces.
+ * what `buildAAMVA` itself produces. Rejects control characters inside a
+ * value, duplicate elements and empty mandatory elements.
  */
 export function parseAAMVA(text: string): AAMVAFields {
   if (
@@ -214,6 +223,9 @@ export function parseAAMVA(text: string): AAMVAFields {
   const jurisdictionVersion = text.slice(17, 19);
 
   const documentType = text.slice(HEADER_LENGTH, HEADER_LENGTH + 2) as 'DL' | 'ID';
+  if (CONTROL_CHARACTER.test(`${iin}${aamvaVersion}${jurisdictionVersion}${documentType}`)) {
+    throw new FormatError('AAMVA: control character in a header value');
+  }
   const offset = Number(text.slice(HEADER_LENGTH + 2, HEADER_LENGTH + 6));
   const length = Number(text.slice(HEADER_LENGTH + 6, HEADER_LENGTH + 10));
   const subfileBody = text.slice(offset, offset + length);
@@ -223,12 +235,16 @@ export function parseAAMVA(text: string): AAMVAFields {
 
   const elements: Record<string, string> = {};
   for (const line of subfileBody.slice(2, -1).split(DATA_ELEMENT_SEPARATOR)) {
+    if (CONTROL_CHARACTER.test(line)) throw new FormatError('AAMVA: control character in a data element');
     if (line.length < 3) continue;
-    elements[line.slice(0, 3)] = line.slice(3);
+    const id = line.slice(0, 3);
+    if (elements[id] !== undefined) throw new FormatError(`AAMVA: duplicate element ${id}`);
+    elements[id] = line.slice(3);
   }
   const get = (id: string, name: string): string => {
     const value = elements[id];
     if (value === undefined) throw new FormatError(`AAMVA: missing mandatory element ${id} (${name})`);
+    if (value === '') throw new FormatError(`AAMVA: empty mandatory element ${id} (${name})`);
     return value;
   };
 

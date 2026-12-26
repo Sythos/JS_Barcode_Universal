@@ -536,3 +536,32 @@ test('AAMVA: rejects non-ASCII characters before encoding and keeps the subfile 
   assert.equal(length, new TextEncoder().encode(text.slice(31)).length);
   assert.equal(length, text.length - 31);
 });
+
+test('AAMVA: rejects separators, control characters, duplicate elements and empty mandatory elements', () => {
+  const base = {
+    iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
+    expirationDate: '01012030', lastName: 'ROSSI', firstName: 'MARIO',
+    issueDate: '01012024', dateOfBirth: '01011990', sex: '1', eyeColor: 'BRO', height: '178 cm',
+    street1: 'VIA ROMA 1', city: 'ROMA', state: 'RM', postalCode: '00100',
+    customerId: 'X1234567', documentDiscriminator: 'DOC0001', country: 'USA',
+  };
+  for (const separator of ['\n', '\r', '\x1e', '\x00', '\x7f']) {
+    const value = `ROMA${separator}DAQOTHER`;
+    assert.throws(() => buildAAMVA({ ...base, city: value }), EncodeError);
+    assert.throws(() => buildAAMVA({ ...base, suffix: value }), EncodeError);
+    assert.throws(() => buildAAMVA({ ...base, aamvaVersion: `1${separator}` }), EncodeError);
+  }
+
+  // Rebuilds the subfile length after a change to the subfile body.
+  const text = buildAAMVA(base);
+  const parseBody = (from, to) => {
+    const body = text.slice(31).replace(from, to);
+    return parseAAMVA(text.slice(0, 27) + String(body.length).padStart(4, '0') + body);
+  };
+  for (const separator of ['\r', '\x1e']) {
+    assert.throws(() => parseBody('DAIROMA', `DAIRO${separator}MA`), FormatError);
+  }
+  assert.throws(() => parseBody('DAIROMA\n', 'DAIROMA\nDAQOTHER\n'), { name: 'FormatError', message: /duplicate element DAQ/ });
+  assert.throws(() => parseBody('DAIROMA\n', 'DAIROMA\nDAIROMA\n'), { name: 'FormatError', message: /duplicate element DAI/ });
+  assert.throws(() => parseBody('DCSROSSI', 'DCS'), { name: 'FormatError', message: /empty mandatory element DCS/ });
+});
