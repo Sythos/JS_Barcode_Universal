@@ -155,6 +155,16 @@ not produce a validated symbol. The decoder is deliberately conservative. A
 partial payload, a failed checksum, an ambiguous detector result or a symbol
 outside the requested format set must not be promoted to application data.
 
+## Leading U+FEFF in decoded text
+
+The readers treat U+FEFF as data. A reader does not remove it from `text` when
+it decodes a payload as UTF-8. This rule applies to each byte segment, with or
+without an ECI. The `bytes` result does not change.
+
+A symbol from a different writer can use the bytes `EF BB BF` as a signature.
+The `text` result then starts with U+FEFF. Your application can remove this
+character if it does not need it.
+
 ## Camera profile and orientation scope
 
 For supported detectors, the camera profile retries the fixed in-plane

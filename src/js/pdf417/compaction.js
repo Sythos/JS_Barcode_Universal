@@ -182,7 +182,7 @@ function decodeUtf8(bytes, eci) {
     if (eci !== 26)
         throw new FormatError(`PDF417 ECI: unsupported assignment number ${eci}`);
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
     }
     catch {
         throw new FormatError('PDF417 byte: invalid UTF-8 sequence');

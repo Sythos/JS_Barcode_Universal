@@ -145,6 +145,17 @@ detects which of these ten conventions a payload follows and returns its
 `type` alongside the same structured `fields` shape the matching
 `encodeSPARQCode` call accepted.
 
+The `'icalendar'` type escapes `summary`, `location` and `description` as
+RFC 5545 section 3.3.11 specifies:
+
+- A backslash, a semicolon and a comma get a backslash before them.
+- A line break (CRLF, CR or LF) becomes `\n`. The parser returns it as LF.
+- Other control characters (except TAB) and unpaired surrogates cause an
+  `EncodeError`.
+
+The parser reverses these escapes. An older payload without escapes still
+parses. However, the parser reads `\\`, `\;`, `\,`, `\n` and `\N` in it as escapes.
+
 **vCard** (version 3.0, RFC 2426) builds a correctly escaped vCard 3.0 contact card,
 and reads one back with `decodeVCard`:
 
@@ -218,6 +229,9 @@ field omission rule all follow EPC069-12 v3.1 exactly; see
 [`licenses/payload-conventions.license`](https://github.com/Sythos/JS_Barcode_Universal/blob/main/licenses/payload-conventions.license)
 for how each of the four QR-based conventions above, plus the VIN and
 AAMVA conventions documented on their own format pages, was verified.
+
+`parseSEPAQR` applies the same field length and control character rules as
+`buildSEPAQR`. It throws `FormatError` for a field that breaks a rule.
 
 ## Micro QR Code
 

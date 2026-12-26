@@ -247,6 +247,57 @@ test('SPARQCode: parseSPARQCodePayload reverses each convention, decodeSPARQCode
   assert.deepEqual(decodeSPARQCode(matrix), { type: 'phone', fields: { number: '+123' } });
 });
 
+const calendarTimes = { start: new Date('2026-01-01T10:00:00Z'), end: new Date('2026-01-01T11:00:00Z') };
+
+test('SPARQCode: calendar text uses RFC 5545 escapes', () => {
+  const payload = buildSPARQCodePayload('icalendar', {
+    ...calendarTimes, summary: 'a\\b;c,d', location: 'e\r\nf\rg\nh', description: 'i\nDTSTART:19990101T000000Z',
+  });
+  assert.deepEqual(payload.split('\r\n').slice(3, 8), [
+    'SUMMARY:a\\\\b\\;c\\,d',
+    'DTSTART:20260101T100000Z',
+    'DTEND:20260101T110000Z',
+    'LOCATION:e\\nf\\ng\\nh',
+    'DESCRIPTION:i\\nDTSTART:19990101T000000Z',
+  ]);
+});
+
+test('SPARQCode: calendar text round-trips, with each line break read as LF', () => {
+  for (const [input, expected = input] of [
+    ['a\nb'], ['a\r\nb', 'a\nb'], ['a\rb', 'a\nb'], ['C:\\new\\;,'], ['\\n'], ['end\\'],
+    ['x;y,z'], ['tab\there'], ['Caff\u00e8 \u{1F600}'], ['a\nDTSTART:19990101T000000Z'],
+  ]) {
+    const fields = { ...calendarTimes, summary: input, location: input, description: input };
+    const parsed = { ...calendarTimes, summary: expected, location: expected, description: expected };
+    assert.deepEqual(
+      parseSPARQCodePayload(buildSPARQCodePayload('icalendar', fields)),
+      { type: 'icalendar', fields: parsed },
+    );
+    assert.deepEqual(decodeSPARQCode(encodeSPARQCode('icalendar', fields)), { type: 'icalendar', fields: parsed });
+  }
+});
+
+test('SPARQCode: calendar text rejects characters that iCalendar TEXT cannot hold', () => {
+  for (const bad of ['a\u0000b', 'a\u000bb', 'a\u001fb', 'a\u007fb', 'a\ud800b', 'a\udc00']) {
+    for (const key of ['summary', 'location', 'description']) {
+      assert.throws(
+        () => encodeSPARQCode('icalendar', { ...calendarTimes, summary: 'ok', [key]: bad }),
+        { name: 'EncodeError' },
+      );
+    }
+  }
+});
+
+test('SPARQCode: existing calendar payloads still parse', () => {
+  const payload = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:Lunch, then talk; room C:\\temp',
+    'DTSTART:20260101T100000Z', 'DTEND:20260101T110000Z', 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+  assert.deepEqual(parseSPARQCodePayload(payload), {
+    type: 'icalendar', fields: { summary: 'Lunch, then talk; room C:\\temp', ...calendarTimes },
+  });
+});
+
 test('Swiss QR-bill: Annex B check digit matches the specification\'s own worked example', () => {
   assert.equal(qrReferenceCheckDigit('21000000000313947143000901'), '7');
 });
@@ -473,6 +524,51 @@ test('SEPA QR: parser rejects malformed payloads', () => {
     [...ok, '', '', '', '', '', 'extra'],
   ];
   for (const lines of bad) assert.throws(() => parseSEPAQR(lines.join('\n')), FormatError, lines.join('|'));
+});
+
+// Field name, payload line and maximum length of every limited line field.
+const SEPA_LIMITS = [
+  ['bic', 4, 11],
+  ['name', 5, 70],
+  ['iban', 6, 34],
+  ['purpose', 8, 4],
+  ['structuredReference', 9, 35],
+  ['unstructuredReference', 10, 140],
+  ['beneficiaryInfo', 11, 70],
+];
+
+function sepaPayload(line, value) {
+  const lines = ['BCD', '002', '1', 'SCT', '', 'Name', 'DE89370400440532013000', '', '', '', '', ''];
+  lines[line] = value;
+  return lines.join('\n');
+}
+
+test('SEPA QR: builder and parser accept every field at its length limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max);
+    assert.equal(parseSEPAQR(sepaPayload(line, value))[key], value, key);
+    assert.equal(parseSEPAQR(buildSEPAQR({ ...SEPA_BASE, [key]: value }))[key], value, key);
+  }
+});
+
+test('SEPA QR: builder and parser reject every field one character over its limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max + 1);
+    assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, [key]: value }), EncodeError, key);
+  }
+});
+
+test('SEPA QR: parser rejects control characters in every limited field', () => {
+  for (const [key, line] of SEPA_LIMITS) {
+    for (const value of ['a\rb', 'a\u0000b', 'a\tb', 'a\u007Fb']) {
+      assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    }
+  }
+});
+
+test('SEPA QR: builder rejects a version that the parser rejects', () => {
+  assert.throws(() => buildSEPAQR({ ...SEPA_BASE, version: '003' }), EncodeError);
 });
 
 test('Swiss QR-bill: amounts reject NaN and Infinity and use two decimals', () => {

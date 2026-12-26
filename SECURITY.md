@@ -18,28 +18,46 @@ and on [npm](https://www.npmjs.com/package/@sythos/js_barcode_universal).
 
 ## Reporting a vulnerability
 
-**Do not open a public GitHub issue for a suspected security vulnerability.** Public Issues are
-for ordinary bugs; they are not the place to leave a loaded exploit on the front porch.
+The impact of a finding selects the route. If more than one route applies, use the first one in this table.
 
-### Preferred channel: private GitHub report
+| Impact | Route |
+| --- | --- |
+| Host, runner, package-integrity or infrastructure compromise | Private email to `devsec@sythos.net` |
+| Data or secret exposure, denial of service, memory abuse, a trust-boundary bypass, or unconfirmed code execution | Private GitHub report |
+| Confirmed code execution that does not compromise the host | Public GitHub issue, without exploit details |
 
-Use [GitHub Private Vulnerability Reporting](https://github.com/Sythos/JS_Barcode_Universal/security/advisories/new)
-whenever possible. It keeps the report, discussion and evidence private while we investigate.
+**Warning: do not put exploit details in a public issue.** Keep them private until coordinated
+disclosure is complete. If you are not sure about the impact, use a private route.
 
-### High or critical impact
+### Private email: higher impact
 
-For a **High** or **Critical** issue, also notify `devsec@sythos.net`. Use this route immediately
-for any of the following:
+Send an email to `devsec@sythos.net` for any of the following:
 
-- arbitrary code execution in a browser, Node.js process or consuming application;
-- exposure or exfiltration of application data, tokens or secrets;
-- CI, release, npm, GitHub Actions or package-integrity compromise;
-- runner or host compromise, persistence or unauthorized lateral movement;
-- a practical bypass of the SDK's input-validation or trust boundary.
+- host compromise, persistence or unauthorized lateral movement;
+- runner compromise;
+- package-integrity compromise, which includes release and npm publication;
+- infrastructure compromise, which includes CI and GitHub Actions.
 
-If private reporting is temporarily unavailable, email `devsec@sythos.net` first and do not publish
-the details elsewhere. For Medium or Low security impact, the private GitHub channel is normally
-enough unless the maintainer asks for an additional notification.
+Do not open a public issue for these reports.
+
+### Private GitHub report
+
+Use [GitHub Private Vulnerability Reporting](https://github.com/Sythos/JS_Barcode_Universal/security/advisories/new).
+It keeps the report, discussion and evidence private while we investigate. For a **High** or
+**Critical** impact, also send an email to `devsec@sythos.net`. If private reporting is not
+available, send the report to `devsec@sythos.net`.
+
+### Public issue: code execution without host compromise
+
+Open a public GitHub issue when both of these conditions are true:
+
+- A reproduction confirms code execution in a browser, a Node.js or Bun process, or a consuming
+  application.
+- The finding has no higher impact from the table above.
+
+The public issue tracks the finding. Include only the affected version, the runtime and the impact.
+Do not include a proof of concept, an attack input or the steps to exploit the finding. Send these
+details in a private GitHub report.
 
 ## What to include
 
@@ -64,15 +82,15 @@ The smallest useful reproduction is usually the fastest route to a fix.
 4. We agree on a disclosure date with the reporter before publishing technical details.
 5. We credit the reporter only with explicit permission.
 
-Please do not disclose an exploitable issue, weaponized proof of concept or affected release details
-publicly before coordinated disclosure is complete. A public issue may be used later for a confirmed,
-non-sensitive fix or after the maintainer explicitly asks for public tracking.
+Do not publish exploit details or a weaponized proof of concept before coordinated disclosure is
+complete. This rule also applies to a finding that has a public issue.
 
 ## Public issues and non-security bugs
 
 Public Issues are appropriate for reproducible decoder errors, incorrect output, crashes, rendering
 bugs, documentation problems and performance regressions **after security impact has been ruled out**.
-When in doubt, use the private channel. A crash can still be security-relevant if it enables denial
+The only security finding for a public issue is confirmed code execution without host compromise.
+When in doubt, use a private route. A crash can still be security-relevant if it enables denial
 of service, memory abuse or a path to code or data compromise.
 
 ## Scope
