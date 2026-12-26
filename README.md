@@ -1151,6 +1151,9 @@ All renderers share the same options:
 | `light` | `'#ffffff'` | Colour of clear modules; `'none'` for transparent |
 | `barHeight` | auto | 1D only: total bar height in pixels |
 
+A module colour replaces the background in every backend. A translucent `dark` does not blend with
+`light`. See the [rendering guide](docs/api/rendering.md#transparency).
+
 Also exported: `BitMatrix`, the error types (`BarcodeError`, `EncodeError`, `NotFoundError`,
 `FormatError`, `ChecksumError`), the per-format writers (`encodeEAN13`, `encodeCode128`, …), the
 QR entry points (`encodeQR`, `decodeQR`, `detectQR`, `detectAndDecodeQR`), the image primitives
