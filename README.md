@@ -1011,7 +1011,7 @@ a second copy.
 ### [`examples/create.html`](examples/create.html)
 
 Pick any writable format, type a payload, and watch the symbol redraw as you type; download it as
-PNG or SVG. For QR it adds a **content-type builder** that assembles the payload for you across
+PNG or SVG. PostBar, DX Film Edge and GS1 Composite have their own input fields. For QR it adds a **content-type builder** that assembles the payload for you across
 URL, email, phone, SMS, Wi-Fi network, contact card (both vCard and MeCard), geo location and
 calendar event — with correct escaping for each — and shows you the exact string it produced, so
 you can see what a Wi-Fi or vCard QR actually contains. ECC level, version, scale, margin and both
