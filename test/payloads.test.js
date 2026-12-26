@@ -355,6 +355,23 @@ test('SEPA QR: version 001 requires a BIC', () => {
   assert.equal(text.split('\n')[4], 'DEUTDEFF');
 });
 
+test('SEPA QR: every accepted version builds and parses', () => {
+  for (const version of ['001', '002']) {
+    const fields = { version, bic: 'DEUTDEFF', name: 'X', iban: 'DE89370400440532013000' };
+    assert.deepEqual(parseSEPAQR(buildSEPAQR(fields)), fields);
+  }
+});
+
+test('SEPA QR: builder rejects unsupported versions', () => {
+  for (const version of ['003', '000', '1', '', ' 002', '002\nX', 1, 2, null]) {
+    assert.throws(
+      () => buildSEPAQR({ version, bic: 'DEUTDEFF', name: 'X', iban: 'DE89370400440532013000' }),
+      EncodeError,
+      JSON.stringify(version),
+    );
+  }
+});
+
 test('SEPA QR: structured and unstructured references are mutually exclusive', () => {
   assert.throws(() => buildSEPAQR({
     name: 'X', iban: 'DE89370400440532013000',
