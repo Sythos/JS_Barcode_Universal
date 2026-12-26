@@ -94,6 +94,20 @@ function dimensions(needed: number, level: number, options: CompactPdf417Options
   return best;
 }
 
+/** Convert a plain byte array to `Uint8Array`. Other values pass through. */
+function normalizeValue(value) {
+  if (!Array.isArray(value)) return value;
+  const bytes = new Uint8Array(value.length);
+  for (let index = 0; index < value.length; index++) {
+    const byte = value[index];
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255) {
+      throw new EncodeError(`Compact PDF417: array element ${index} must be an integer in 0..255`);
+    }
+    bytes[index] = byte;
+  }
+  return bytes;
+}
+
 /**
  * Encode Compact PDF417.
  *
@@ -101,6 +115,9 @@ function dimensions(needed: number, level: number, options: CompactPdf417Options
  * existing PDF417 compaction implementation. `compact` here describes only
  * the physical truncated layout: right row indicators are omitted and the
  * stop pattern is reduced to one dark module.
+ *
+ * A `number[]` value contains bytes. Each element must be an integer in 0..255.
+ * It gives the same symbol as a `Uint8Array` with the same bytes.
  *
  * @param {string|Uint8Array|number[]} value
  * @param {object} [options]
@@ -113,7 +130,8 @@ export function encodeCompactPDF417(value, options: CompactPdf417Options = {}) {
     throw new EncodeError('Compact PDF417: eccLevel must be an integer in 0..8');
   }
 
-  const payload = compactPdf417(value, { compaction: options.compaction, charset: options.charset });
+  const payload = compactPdf417(normalizeValue(value),
+    { compaction: options.compaction, charset: options.charset });
   const { rows, columns } = dimensions(payload.length + 1, level, options, rowHeight);
   const eccLength = pdf417EccLength(level);
   const dataLength = rows * columns - eccLength;

@@ -62,13 +62,16 @@ for (const file of [join(SOURCE, 'index.d.ts'), ...walk(join(SOURCE, 'ts'))]) {
   cpSync(file, target);
 }
 
-// Usage check: compile typical calls against the copied declarations.
-const usageCheck = join(TEMP, 'check', 'encode-options.ts');
-mkdirSync(dirname(usageCheck), { recursive: true });
-writeFileSync(
-  usageCheck,
-  readFileSync(join(ROOT, 'test', 'typecheck', 'encode-options.ts'), 'utf8').replace('../../src/index.js', '../index.js'),
-);
+// Usage checks: compile typical calls against the copied declarations.
+const usageChecks = ['encode-options.ts', 'compactpdf417.ts'].map((name) => {
+  const target = join(TEMP, 'check', name);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(
+    target,
+    readFileSync(join(ROOT, 'test', 'typecheck', name), 'utf8').replace('../../src/index.js', '../index.js'),
+  );
+  return target;
+});
 
 const consumer = join(TEMP, 'consumer', 'decode-results.consumer.ts');
 mkdirSync(dirname(consumer), { recursive: true });
@@ -88,7 +91,7 @@ const result = spawnSync(process.execPath, [
   consumer,
   bundleEsm,
   bundleIife,
-  usageCheck,
+  ...usageChecks,
 ], { cwd: ROOT, stdio: 'inherit' });
 
 rmSync(join(ROOT, 'temp', 'type-api'), { recursive: true, force: true });
