@@ -44,6 +44,10 @@ export { decodeOneD, decodeOneDStrict, decodeCode32, decodePZN, decodeCode25, de
 export { TELEPEN_START_VALUE, TELEPEN_STOP_VALUE, TELEPEN_MAX_LENGTH, telepenPattern, encodeTelepen, encodeTelepenNumeric, decodeTelepen, decodeTelepenNumeric, } from './telepen.js';
 export { POSTAL_FORMATS, POSTAL_ALIASES, STATE_PROFILES, encodePostnet, encodePlanet, encodeRM4SCC, encodeKIX, encodeAustraliaPost, encodeJapanPost, encodeIMB, decodePostal, } from './postal.js';
 export type { PostalFormat, PostalOptions, PostalDecodeResult } from './postal.js';
+export { encodePostBarC10, encodePostBarD22, encodePostBarG12, decodePostBar, } from './postbar.js';
+export type { PostBarProfileId, PostBarDecodeResult, PostBarOptions } from './postbar.js';
+export { encodeDXFilmEdge, decodeDXFilmEdge, decodeDXFilmEdgeMatrix } from './dxfilmedge.js';
+export type { DXFilmEdgeFields, DXFilmEdgeDecodeResult, DXFilmEdgeOptions } from './dxfilmedge.js';
 export { validateTables } from './patterns.js';
 /**
  * Writers by format id, for the top-level `encode()` dispatcher.
