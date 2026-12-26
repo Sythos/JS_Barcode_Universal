@@ -13,7 +13,10 @@
   "browser": "./bundle/sythos-barcode.js",
   "unpkg": "./bundle/sythos-barcode.js",
   "jsdelivr": "./bundle/sythos-barcode.js",
-  "sideEffects": false,
+  "sideEffects": [
+    "./bundle/sythos-barcode.js",
+    "./bundle/sythos-barcode.iife-wrapper.js"
+  ],
   "engines": {
     "node": ">=24"
   },
@@ -143,8 +146,8 @@
       "types": "./src/ts/bundle/sythos-barcode.esm.d.ts"
     },
     "./bundle/iife": {
-      "import": "./bundle/sythos-barcode.js",
-      "types": "./src/ts/bundle/sythos-barcode.d.ts"
+      "types": "./src/ts/bundle/sythos-barcode.d.ts",
+      "import": "./bundle/sythos-barcode.iife-wrapper.js"
     },
     "./package.json": "./package.json"
   },
@@ -268,6 +271,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "acorn": "8.19.2",
+    "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "fast-check": "5.0.1",
     "typescript": "7.1.2"
