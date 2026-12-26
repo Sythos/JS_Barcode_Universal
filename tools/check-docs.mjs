@@ -3,6 +3,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { containsExactUrlReference } from './exact-url.mjs';
+import { findToolchainDrift } from './toolchain-baseline.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const docsRoot = resolve(root, 'docs');
@@ -101,6 +102,23 @@ for (const target of [
   'troubleshooting.md',
 ]) {
   if (!navTargets.includes(target)) reportFailure(`mkdocs.yml is missing M6 page ${target}`);
+}
+
+const readText = (path) => readFile(resolve(root, path), 'utf8');
+const workflowNames = readdirSync(resolve(root, '.github/workflows'))
+  .filter((name) => /\.ya?ml$/u.test(name));
+const workflows = Object.fromEntries(await Promise.all(
+  workflowNames.map(async (name) => [name, await readText(`.github/workflows/${name}`)]),
+));
+for (const failure of findToolchainDrift({
+  page: await readText('docs/release-verification.md'),
+  packageJson,
+  packageLock: JSON.parse(await readText('package-lock.json')),
+  workflows,
+  requirements: await readText('docs/requirements.txt'),
+  requirementsLock: await readText('docs/requirements.lock'),
+})) {
+  reportFailure(`docs/release-verification.md: ${failure}`);
 }
 
 if (failures.length > 0) {

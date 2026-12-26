@@ -151,6 +151,8 @@ tools/*
 !tools/check-public-types.mjs
 !tools/check-zero-deps.mjs
 !tools/check-docs.mjs
+!tools/toolchain-baseline.mjs
+!tools/toolchain-baseline.test.mjs
 !tools/build-bundle.mjs
 !tools/sync-wiki.mjs
 !tools/type-consumers/
