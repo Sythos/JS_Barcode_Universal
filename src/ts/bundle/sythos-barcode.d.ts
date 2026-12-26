@@ -28,4 +28,4 @@
  *
  * Original work. No code from any other barcode implementation.
  */
-export * from '../index.js';
+export * from '../../index.js';
