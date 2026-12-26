@@ -38,7 +38,7 @@ Only these public subpaths are compatibility promises; arbitrary paths under
 | `@sythos/js_barcode_universal/render/png` | `toPNG`, `toPNGDataURI`, `deflateStored`. |
 | `@sythos/js_barcode_universal/render/image-data` | `toImageData`, `toCanvas`. |
 | `@sythos/js_barcode_universal/bundle` | ESM bundle entry point. Prefer the root or focused subpaths for readable imports. |
-| `@sythos/js_barcode_universal/bundle/iife` | IIFE bundle asset. Use it as a browser script rather than assuming it is an ESM module. |
+| `@sythos/js_barcode_universal/bundle/iife` | ESM wrapper of the IIFE bundle. It sets the `SythosBarcode` global and exports its members. |
 | `@sythos/js_barcode_universal/package.json` | Package metadata for tooling that explicitly needs it. |
 
 Every format subpath exposes its public `index.d.ts` alongside the runtime
@@ -68,15 +68,30 @@ avoids importing the root facade when the application already knows its format.
 ## Bundle choices
 
 The ESM bundle is available through the `./bundle` export and as the committed
-[`bundle/sythos-barcode.esm.js`](https://github.com/Sythos/JS_Barcode_Universal/blob/main/bundle/sythos-barcode.esm.js) asset. The
-IIFE bundle is available through `./bundle/iife` and is the asset used by the
-repository’s plain HTML examples:
+[`bundle/sythos-barcode.esm.js`](https://github.com/Sythos/JS_Barcode_Universal/blob/main/bundle/sythos-barcode.esm.js) asset.
+
+The `./bundle/iife` export is an ES module. It loads the IIFE script, sets the
+`SythosBarcode` global and exports the same members:
+
+```js
+import '@sythos/js_barcode_universal/bundle/iife'; // sets the global only
+import { encode } from '@sythos/js_barcode_universal/bundle/iife';
+```
+
+A `<script>` tag must load the IIFE file, not the export. The repository’s plain
+HTML examples use this file:
 
 ```html
 <script src="https://unpkg.com/@sythos/js_barcode_universal/bundle/sythos-barcode.js"></script>
 <script>
   const matrix = SythosBarcode.encode('IIFE import', { format: 'qr' });
 </script>
+```
+
+For the TypeScript type of the global, add this line to a source file:
+
+```ts
+/// <reference types="@sythos/js_barcode_universal/bundle/iife" />
 ```
 
 For an application build, prefer the package root or a focused subpath so the
