@@ -28,23 +28,53 @@
  * Original work. No code from any other barcode implementation.
  */
 /**
- * vCard (RFC 6350): not a barcode symbology -- a plain-text contact-card
+ * vCard 3.0 (RFC 2426): not a barcode symbology -- a plain-text contact-card
  * format commonly carried as a QR code payload. This module builds a
  * correctly escaped vCard 3.0 text block (the version most broadly
  * recognized by phone camera apps and dedicated QR readers) and encodes
  * it as an ordinary QR code; nothing here is specific to any particular
  * QR reader or "smart" QR product.
  *
+ * Supported profile (version 3.0 only):
+ * - Line endings: the builder separates lines with CRLF. The parser accepts
+ *   CRLF, LF and CR. In a field value, CRLF, LF and CR are all one line break.
+ *   The builder writes it as `\\n`, and the parser returns it as LF.
+ * - Envelope: `BEGIN:VCARD` is the first line, `END:VCARD` is the last line and
+ *   there is one `VERSION:3.0` line. Empty lines are ignored.
+ * - Parameters: only `TEL` and `ADR` accept one `TYPE` parameter. Its value is
+ *   a comma-separated list from the closed list of that property, without
+ *   duplicates. Letter case is not significant.
+ *
  * @module payloads/vcard
  */
-import { EncodeError } from '../core/errors.js';
+import { EncodeError, FormatError } from '../core/errors.js';
 import { encodeQR } from '../qr/encoder.js';
 import { decodeQR } from '../qr/decoder.js';
-/** Escapes a vCard text value per RFC 6350 §3.4: backslash, comma, semicolon and newline. */
-function escapeText(value) {
-    return value.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
+/** The closed lists of `TYPE` values (RFC 2426 §3.2.1 and §3.3.1). */
+const TYPE_VALUES = {
+    TEL: ['HOME', 'MSG', 'WORK', 'PREF', 'VOICE', 'FAX', 'CELL', 'VIDEO', 'PAGER', 'BBS', 'MODEM', 'CAR', 'ISDN', 'PCS'],
+    ADR: ['DOM', 'INTL', 'POSTAL', 'PARCEL', 'HOME', 'WORK', 'PREF'],
+};
+/** The properties that this module reads or writes without parameters. */
+const PLAIN_PROPERTIES = ['BEGIN', 'END', 'VERSION', 'N', 'FN', 'ORG', 'TITLE', 'EMAIL', 'URL', 'NOTE'];
+/** True if every item of the `TYPE` list is supported and occurs only once. */
+function isValidType(property, type) {
+    if (typeof type !== 'string')
+        return false;
+    const items = type.toUpperCase().split(',');
+    return new Set(items).size === items.length && items.every((item) => TYPE_VALUES[property].includes(item));
 }
-/** Builds an RFC 6350 vCard 3.0 text block from structured fields. */
+function checkType(property, type) {
+    if (!isValidType(property, type)) {
+        throw new EncodeError(`vCard: unsupported ${property} TYPE ${JSON.stringify(type)}`);
+    }
+    return type;
+}
+/** Escapes a vCard text value: backslash, comma, semicolon and line break (CRLF, LF or CR). */
+function escapeText(value) {
+    return value.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\r\n|\r|\n/g, '\\n');
+}
+/** Builds an RFC 2426 vCard 3.0 text block from structured fields. */
 export function buildVCard(fields) {
     const { firstName = '', lastName = '', organization, title, phones, emails, url, address, note } = fields;
     if (!firstName && !lastName && !organization) {
@@ -60,7 +90,7 @@ export function buildVCard(fields) {
         lines.push(`TITLE:${escapeText(title)}`);
     for (const phone of phones ?? []) {
         const { number, type = 'CELL' } = typeof phone === 'string' ? { number: phone, type: undefined } : phone;
-        lines.push(`TEL;TYPE=${type ?? 'CELL'}:${escapeText(number)}`);
+        lines.push(`TEL;TYPE=${checkType('TEL', type ?? 'CELL')}:${escapeText(number)}`);
     }
     for (const email of emails ?? [])
         lines.push(`EMAIL:${escapeText(email)}`);
@@ -68,7 +98,7 @@ export function buildVCard(fields) {
         lines.push(`URL:${escapeText(url)}`);
     if (address) {
         const { type = 'WORK', street = '', city = '', state = '', zip = '', country = '' } = address;
-        lines.push(`ADR;TYPE=${type}:;;${escapeText(street)};${escapeText(city)};${escapeText(state)};${escapeText(zip)};${escapeText(country)}`);
+        lines.push(`ADR;TYPE=${checkType('ADR', type ?? 'WORK')}:;;${escapeText(street)};${escapeText(city)};${escapeText(state)};${escapeText(zip)};${escapeText(country)}`);
     }
     if (note)
         lines.push(`NOTE:${escapeText(note)}`);
@@ -123,23 +153,48 @@ function splitUnescaped(value, delimiter) {
 /**
  * Parses a vCard 3.0 text block (as built by `buildVCard`) back into
  * structured fields. Scoped to the properties `buildVCard` itself emits --
- * not a general RFC 6350 parser for arbitrary third-party vCards.
+ * not a general parser for arbitrary third-party vCards. Other properties
+ * are ignored.
+ *
+ * @throws {FormatError} if the envelope, the version or a parameter is not valid.
  */
 export function parseVCard(text) {
     const fields = {};
     const phones = [];
     const emails = [];
-    for (const line of text.split(/\r\n|\n/)) {
-        if (!line)
-            continue;
+    const lines = text.split(/\r\n|\r|\n/).filter(Boolean);
+    if (lines.length < 2 || lines[0] !== 'BEGIN:VCARD' || lines[lines.length - 1] !== 'END:VCARD') {
+        throw new FormatError('vCard: missing BEGIN:VCARD or END:VCARD');
+    }
+    const body = lines.slice(1, -1);
+    const versions = body.filter((line) => line.startsWith('VERSION:'));
+    if (versions.length !== 1 || versions[0] !== 'VERSION:3.0') {
+        throw new FormatError('vCard: exactly one VERSION:3.0 line is required');
+    }
+    for (const line of body) {
         const colonIndex = line.indexOf(':');
         if (colonIndex === -1)
             continue;
         const head = line.slice(0, colonIndex);
         const value = line.slice(colonIndex + 1);
         const [property, ...params] = head.split(';');
-        const typeParam = params.find((p) => p.startsWith('TYPE='));
-        const type = typeParam ? typeParam.slice('TYPE='.length) : undefined;
+        if (property === 'BEGIN' || property === 'END') {
+            throw new FormatError('vCard: only one card is supported');
+        }
+        let type;
+        if (property === 'TEL' || property === 'ADR') {
+            if (params.length > 1)
+                throw new FormatError(`vCard: ${property} permits only one TYPE parameter`);
+            if (params.length === 1) {
+                type = params[0].startsWith('TYPE=') ? params[0].slice('TYPE='.length) : undefined;
+                if (!isValidType(property, type)) {
+                    throw new FormatError(`vCard: unsupported ${property} parameter ${JSON.stringify(params[0])}`);
+                }
+            }
+        }
+        else if (params.length && PLAIN_PROPERTIES.includes(property)) {
+            throw new FormatError(`vCard: ${property} permits no parameters`);
+        }
         switch (property) {
             case 'N': {
                 const parts = splitUnescaped(value, ';').map(unescapeText);
