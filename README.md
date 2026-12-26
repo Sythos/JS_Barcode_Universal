@@ -1269,11 +1269,11 @@ their no-secret, no-registration requirements can be met.
 These security workflows report findings and propose maintenance updates. They do not replace
 review of barcode conformance, licensing, patent status or release attestations.
 
-Security reports follow the [security policy](SECURITY.md). Please use GitHub's private reporting
-channel for every suspected vulnerability; public Issues are for non-security bugs after security
-impact has been ruled out. Reports involving code execution, data or secret exposure, CI/release/npm
-integrity or host/runner compromise should also be sent to `devsec@sythos.net`. Exploit details are
-better kept private than turned into an accidental community fireworks show.
+Security reports follow the [security policy](SECURITY.md). Send host, runner, package-integrity or
+infrastructure compromise to `devsec@sythos.net`. Open a public Issue for confirmed code execution
+without host compromise. Use GitHub's private reporting channel for other suspected vulnerabilities,
+and also email that address for High or Critical impact. Keep exploit details private until
+coordinated disclosure is complete.
 
 The image I/O boundary treats camera and file rasters as untrusted input. It validates finite
 positive dimensions, bounds allocations to 16,777,216 pixels — still a high limit, roughly twice

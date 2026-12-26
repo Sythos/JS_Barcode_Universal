@@ -197,38 +197,26 @@ service is perfect.
 
 ## Reporting a vulnerability
 
-Do **not** put a suspected vulnerability, exploit or sensitive proof of concept
-in a public GitHub Issue. Use [GitHub Private Vulnerability
-Reporting](https://github.com/Sythos/JS_Barcode_Universal/security/advisories/new)
-when it is available.
+**Warning: do not put exploit details or a sensitive proof of concept in a
+public GitHub Issue.** Keep them private until coordinated disclosure is
+complete.
 
 ### Choose the channel
 
-Use the private channel first whenever security impact is possible:
+If more than one row applies, use the first one. If you are not sure about the
+impact, use a private channel.
 
 | Situation | Channel |
 | --- | --- |
+| Host, runner, package-integrity or infrastructure compromise | Private email to `devsec@sythos.net` |
+| Data or secret exposure, denial of service, memory abuse, a trust-boundary bypass, or unconfirmed code execution | [GitHub Private Vulnerability Reporting](https://github.com/Sythos/JS_Barcode_Universal/security/advisories/new); also email `devsec@sythos.net` for High or Critical impact |
+| Confirmed code execution in the browser, Node.js, Bun or consuming application, without host compromise | Public GitHub Issue, without exploit details |
 | Wrong decode, ordinary rendering or documentation bug, or a performance regression after security impact has been ruled out | Public GitHub Issue |
-| Denial of service or memory abuse from attacker-controlled input, even without code execution | GitHub Private Vulnerability Reporting; notify `devsec@sythos.net` for High or Critical impact |
-| Code execution in the browser, Node.js or Bun process or consuming application; data or secret exposure; package/CI compromise; or runner/host compromise | GitHub Private Vulnerability Reporting and, for High or Critical impact, `devsec@sythos.net` |
 
-If the private channel is unavailable, email `devsec@sythos.net` and do not put
-the details in a public Issue. A public Issue is appropriate for an ordinary
-bug only after security impact has been ruled out or a maintainer has asked for
-non-sensitive public tracking.
+If private reporting is not available, send the report to `devsec@sythos.net`.
 
-Notify devsec@sythos.net as well for High or Critical impact, including:
-
-- arbitrary code execution in the browser, Node.js or Bun process or consuming app;
-- exposure or exfiltration of application data, tokens or secrets;
-- CI, release, npm, GitHub Actions or package-integrity compromise;
-- runner or host compromise, persistence or lateral movement;
-- a practical bypass of an SDK input-validation or trust boundary.
-
-Code execution in a consuming application remains security-sensitive even when
-the host operating system is not compromised. Report it privately first; a
-public Issue is appropriate only after security impact has been ruled out or a
-maintainer has explicitly asked for non-sensitive public tracking.
+For a public issue about code execution, include only the affected version, the
+runtime and the impact. Send the reproduction in a private GitHub report.
 
 Include the affected version/tag/commit, runtime and operating system, a small
 sanitised reproduction, expected versus actual behavior, prerequisites and

@@ -46,6 +46,7 @@ import {
   encodeITF, encodeITF14, encodeITF6, encodeCodabar, encodeCode11,
   encodeMSI, encodePharmacode, ean13CheckDigit,
 } from '../src/js/oned/writers.js';
+import { decode, encode } from '../src/index.js';
 import { decodeOneD } from '../src/js/oned/reader.js';
 import { decodeCode128Values } from '../src/js/stacked128/common.js';
 import { decodeCode16K, encodeCode16K } from '../src/js/code16k/index.js';
@@ -64,6 +65,23 @@ function stretch(matrix, scale = 3, height = 20) {
   }
   return out;
 }
+
+const INHERITED_NAMES = [...Object.getOwnPropertyNames(Object.prototype), 'prototype'];
+
+test('encode() rejects inherited property names as formats', () => {
+  for (const format of INHERITED_NAMES) {
+    for (const payload of ['123', 123, {}]) {
+      assert.throws(() => encode(payload, { format }), EncodeError, format);
+    }
+  }
+});
+
+test('decode() ignores inherited property names as formats', () => {
+  const image = { data: new Uint8ClampedArray(64 * 16 * 4).fill(255), width: 64, height: 16 };
+  for (const format of INHERITED_NAMES) {
+    assert.deepEqual(decode(image, { formats: [format] }), [], format);
+  }
+});
 
 test('pattern tables satisfy every structural invariant', () => {
   const problems = validateTables();
@@ -245,6 +263,25 @@ test('Code 39 wraps the payload in start/stop characters', () => {
   assert.throws(() => encodeCode39('abc'), EncodeError);
   assert.throws(() => encodeCode39('A*B'), EncodeError);
   assert.doesNotThrow(() => encodeCode39('abc', { fullAscii: true }));
+});
+
+test('Code 39 accepts only the wide ratios 2 and 3', () => {
+  // Three characters (payload plus two guards) and two inter-character gaps.
+  // Each character has 6 narrow and 3 wide elements.
+  assert.equal(encodeCode39('A', { wideRatio: 2 }).width, 3 * 12 + 2);
+  assert.equal(encodeCode39('A', { wideRatio: 3 }).width, 3 * 15 + 2);
+  assert.equal(encodeCode39('A').width, encodeCode39('A', { wideRatio: 3 }).width);
+
+  const image = stretch(encodeCode39('RATIO2', { wideRatio: 2 }));
+  assert.equal(decodeOneD(image, { formats: ['code39'] })[0].text, 'RATIO2');
+
+  for (const wideRatio of [2.5, 2.9999, NaN, Infinity, -Infinity, 0, -1, -3, 1, 4, '2', '3', null]) {
+    assert.throws(
+      () => encodeCode39('A', { wideRatio }),
+      (error) => error instanceof EncodeError && /wide ratio must be 2 or 3/.test(error.message),
+      `wideRatio ${String(wideRatio)}`,
+    );
+  }
 });
 
 test('Code 39 check digit is the modulo-43 sum', () => {

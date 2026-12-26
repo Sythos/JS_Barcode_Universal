@@ -103,3 +103,10 @@ test('Aztec text keeps UTF-8 interpretation for valid UTF-8 data', () => {
   assert.deepEqual([...result.bytes], [...bytes]);
   assert.equal(result.text, 'é€');
 });
+
+test('Aztec text keeps a leading U+FEFF', () => {
+  const bytes = new TextEncoder().encode('\uFEFFABC');
+  const result = decodeAztec(encodeAztec(bytes));
+  assert.deepEqual([...result.bytes], [...bytes]);
+  assert.equal(result.text, '\uFEFFABC');
+});

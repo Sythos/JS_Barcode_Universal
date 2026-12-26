@@ -79,6 +79,17 @@ test('subpath-only modules stay out of the bundle by design', () => {
   }
 });
 
+test('both bundles reject inherited property names as formats', async () => {
+  const esm = await import(ESM_URL);
+  for (const bundle of [SythosBarcode, esm]) {
+    for (const format of ['constructor', '__proto__', 'toString', 'prototype']) {
+      for (const payload of ['123', {}]) {
+        assert.throws(() => bundle.encode(payload, { format }), { name: 'EncodeError' }, format);
+      }
+    }
+  }
+});
+
 test('the ESM bundle exposes the same surface as the IIFE bundle', async () => {
   const esm = await import(ESM_URL);
   assert.equal(esm.default.VERSION, PACKAGE_VERSION);

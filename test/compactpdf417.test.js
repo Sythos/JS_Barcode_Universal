@@ -36,6 +36,7 @@ test('Compact PDF417 round-trips Text, Numeric and Byte payloads', () => {
     ['COMPACT TEXT', { compaction: 'text', columns: 3, rows: 8, rowHeight: 3 }],
     ['12345678901234567890', { compaction: 'numeric', columns: 4, rows: 8, rowHeight: 3 }],
     ['Café', { compaction: 'byte', columns: 3, rows: 8, rowHeight: 3 }],
+    ['\uFEFFABC', { compaction: 'byte', columns: 3, rows: 8, rowHeight: 3 }],
   ];
   for (const [text, options] of cases) {
     const matrix = encodeCompactPDF417(text, options);
