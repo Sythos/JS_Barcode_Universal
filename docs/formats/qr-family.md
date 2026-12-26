@@ -201,6 +201,9 @@ field omission rule all follow EPC069-12 v3.1 exactly; see
 for how each of the four QR-based conventions above, plus the VIN and
 AAMVA conventions documented on their own format pages, was verified.
 
+`parseSEPAQR` applies the same field length and control character rules as
+`buildSEPAQR`. It throws `FormatError` for a field that breaks a rule.
+
 ## Micro QR Code
 
 Micro QR uses a different symbol geometry and a much smaller capacity range.
