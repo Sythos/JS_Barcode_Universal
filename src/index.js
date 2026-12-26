@@ -530,7 +530,7 @@ export function encode(text, options = {}) {
  * @property {string} format
  * @property {Uint8Array} [bytes] Raw octets exposed by byte-oriented payload modes, before text decoding.
  * @property {{mode: 'text'|'byte'|'numeric', text: string, bytes: Uint8Array, eci: number, latch: number|null, codewordStart: number, codewordEnd: number}[]} [segments] PDF417 compaction segments in source order.
- * @property {number} [version] QR version.
+ * @property {number|'M1'|'M2'|'M3'|'M4'} [version] Symbol version. Micro QR returns a string.
  * @property {string} [ecc] QR error-correction level.
  * @property {number} [layers] Aztec layer count.
  * @property {boolean} [compact] Whether an Aztec symbol is Compact.
@@ -540,8 +540,8 @@ export function encode(text, options = {}) {
  * @property {number} [eccLevel] PDF417 error-correction level.
  * @property {number} [rowHeight] PDF417 row height in modules.
  * @property {number} [moduleSize] Detected module scale for stacked formats.
- * @property {boolean} [checksum] Whether the stacked format checks passed.
- * @property {number} [variant] MicroPDF417 predefined variant number.
+ * @property {boolean|number} [checksum] Stacked format check status, or the GS1 DataBar check value.
+ * @property {number|'stacked'|'stacked-omnidirectional'|'limited'|'expanded'} [variant] MicroPDF417 variant number, or GS1 DataBar variant name.
  * @property {number} [eccCodewords] MicroPDF417 fixed error-correction codewords.
  * @property {string} [profile] Sythos Canvas QR profile identifier.
  * @property {boolean} [certified] Whether the profile is certified by its originator.
@@ -559,8 +559,9 @@ export function encode(text, options = {}) {
  * @property {boolean} [linkage] GS1 DataBar linkage flag.
  * @property {boolean} [checkDigit] Whether an optional numeric check digit was validated.
  * @property {'pzn7'|'pzn8'} [pznVariant] PZN variant identified by the decoder.
- * @property {0|1|2|3} [mask] Han Xin data mask.
- * @property {boolean} [inverted] Han Xin module polarity.
+ * @property {0|1|2|3|4|5|6|7} [mask] Data mask.
+ * @property {0|1|2|3|4|5|'numeric'|'alphanumeric'|'byte'|'kanji'|'text'|'ascii'} [mode] Payload or symbol mode. The values depend on the format.
+ * @property {boolean} [inverted] Whether the symbol has inverted modules.
  * @property {string} [postalCode] PostBar postal code.
  * @property {string} [addressLocator] PostBar address locator.
  * @property {string} [customerInfo] PostBar customer information.

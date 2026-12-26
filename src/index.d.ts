@@ -276,11 +276,11 @@ export type DecodeResult = {
         codewordEnd: number;
     }[];
     /**
-     * QR version.
+     * Symbol version. Micro QR returns 'M1' to 'M4'. QR, rMQR, FrameQR and Han Xin return a number.
      */
-    version?: number;
+    version?: number | 'M1' | 'M2' | 'M3' | 'M4';
     /**
-     * QR error-correction level.
+     * Error-correction level of QR family and Han Xin symbols.
      */
     ecc?: string;
     /**
@@ -313,12 +313,15 @@ export type DecodeResult = {
     rowHeight?: number;
     /** Detected integer module scale for stacked formats. */
     moduleSize?: number;
-    /** Whether stacked-format row and overall checks passed. */
-    checksum?: boolean;
     /**
-     * MicroPDF417 predefined variant number.
+     * Codablock F and Code 16K return whether the checks passed.
+     * GS1 DataBar Stacked, Limited and Expanded return the check value.
      */
-    variant?: number;
+    checksum?: boolean | number;
+    /**
+     * MicroPDF417 predefined variant number, or the GS1 DataBar variant name.
+     */
+    variant?: number | 'stacked' | 'stacked-omnidirectional' | 'limited' | 'expanded';
     /**
      * MicroPDF417 fixed error-correction codewords.
      */
@@ -412,12 +415,97 @@ export type DecodeResult = {
     separatorGap?: number;
     linearFormat?: string;
     linear?: Record<string, unknown>;
-    /** MaxiCode mode or Han Xin payload mode. */
-    mode?: 2 | 3 | 4 | 5 | 'numeric' | 'text' | 'byte';
-    /** Han Xin data mask. */
-    mask?: 0 | 1 | 2 | 3;
-    /** Han Xin module polarity. */
+    /**
+     * Payload or symbol mode. The values depend on the format:
+     * MaxiCode 2 to 5, Code 16K 0 to 4, Micro QR 'numeric', 'alphanumeric', 'byte' or 'kanji',
+     * Han Xin 'numeric', 'text' or 'byte', Telepen 'ascii' or 'numeric'.
+     */
+    mode?: 0 | 1 | 2 | 3 | 4 | 5 | 'numeric' | 'alphanumeric' | 'byte' | 'kanji' | 'text' | 'ascii';
+    /** Data mask. QR and FrameQR use 0 to 7. rMQR uses 4. Micro QR, Han Xin and DotCode use 0 to 3. */
+    mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    /** Whether a Micro QR, MaxiCode, Han Xin, DotCode or Aztec Rune symbol has inverted modules. */
     inverted?: boolean;
+    /** Whether a Micro QR symbol is mirrored. */
+    mirrored?: boolean;
+    /** Corrected bits of the Micro QR format information. */
+    formatCorrections?: number;
+    /** rMQR size name, for example 'R7x43'. */
+    name?: string;
+    /** Symbol corners in image coordinates, for two-dimensional results. */
+    corners?: Array<{
+        x: number;
+        y: number;
+    }>;
+    /** Sampled module matrix. */
+    matrix?: BitMatrix;
+    /** Data Matrix corrections. It has the same value as `corrections`. */
+    correctedErrors?: number;
+    /** Data Matrix symbol size entry. */
+    symbol?: {
+        readonly width: number;
+        readonly height: number;
+        readonly rows: number;
+        readonly columns: number;
+        readonly regionWidth: number;
+        readonly regionHeight: number;
+        readonly dataRegionWidth: number;
+        readonly dataRegionHeight: number;
+        readonly dataRegionRows: number;
+        readonly dataRegionColumns: number;
+        readonly dataCodewords: number;
+        readonly errorCodewords: number;
+        readonly blockCount: number;
+        readonly eccPerBlock: number;
+        readonly dataBlockLengths: readonly number[];
+    };
+    /** Aztec error-correction share in percent. */
+    eccPercent?: number;
+    /** Aztec Rune value. */
+    value?: number;
+    /** Aztec Rune size in modules. */
+    dimension?: number;
+    /** Codewords of PDF417 family and Code 16K symbols. */
+    codewords?: number[];
+    /** Separator height of Code 16K and GS1 DataBar Stacked symbols. */
+    separatorHeight?: number;
+    /** Whether the Code 128 data starts with FNC1. */
+    fnc1AtStart?: boolean;
+    /** Text positions of the other FNC1 characters. */
+    fnc1Positions?: number[];
+    /** FrameQR Code canvas reservation. It has the same value as `canvas`. */
+    frame?: object;
+    /** FrameQR Code canvas damage report. */
+    canvasDamage?: object;
+    /** DotCode width in modules. */
+    width?: number;
+    /** DotCode height, or GS1 DataBar Limited and Expanded height. */
+    height?: number;
+    /** DotCode data codeword count. */
+    dataCodewords?: number;
+    /** DotCode error-correction codeword count. */
+    errorCodewords?: number;
+    /** DotCode byte encoding. */
+    encoding?: 'utf8' | 'latin1';
+    /** Element string of GS1 DataBar Expanded and GS1 Composite symbols. */
+    raw?: string;
+    /** Whether the GS1 DataBar check value is correct. */
+    checksumValid?: boolean;
+    /** GS1 DataBar Expanded data character count. */
+    dataCharacters?: number;
+    /** GS1 DataBar Expanded pair count. */
+    pairs?: number;
+    /** Module scale of GS1 DataBar and GS1 Composite symbols. */
+    moduleScale?: number;
+    /** GS1 DataBar Stacked top row height. */
+    topHeight?: number;
+    /** GS1 DataBar Stacked bottom row height. */
+    bottomHeight?: number;
+    /** GS1 DataBar Stacked Omnidirectional separator row count. */
+    separatorModules?: number;
+    /** GS1 DataBar detector score. */
+    score?: number;
+    /** GS1 DataBar decode result without the detector geometry. */
+    result?: Record<string, unknown>;
     /** MaxiCode structured primary message for modes 2 and 3. */
     primary?: {
         postalCode: string;
@@ -431,7 +519,7 @@ export type DecodeResult = {
  * @property {string} format
  * @property {Uint8Array} [bytes] Raw octets exposed by byte-oriented payload modes, before text decoding.
  * @property {{mode: 'text'|'byte'|'numeric', text: string, bytes: Uint8Array, eci: number, latch: number|null, codewordStart: number, codewordEnd: number}[]} [segments] PDF417 compaction segments in source order.
- * @property {number} [version] QR version.
+ * @property {number|'M1'|'M2'|'M3'|'M4'} [version] Symbol version. Micro QR returns a string.
  * @property {string} [ecc] QR error-correction level.
  * @property {number} [layers] Aztec layer count.
  * @property {boolean} [compact] Whether an Aztec symbol is Compact.
@@ -440,7 +528,7 @@ export type DecodeResult = {
  * @property {number} [columns] PDF417 column count.
  * @property {number} [eccLevel] PDF417 error-correction level.
  * @property {number} [rowHeight] PDF417 row height in modules.
- * @property {number} [variant] MicroPDF417 predefined variant number.
+ * @property {number|'stacked'|'stacked-omnidirectional'|'limited'|'expanded'} [variant] MicroPDF417 variant number, or GS1 DataBar variant name.
  * @property {number} [eccCodewords] MicroPDF417 fixed error-correction codewords.
  * @property {string} [profile] FrameQR Code profile identifier.
  * @property {boolean} [certified] Whether the profile is certified by its originator.
@@ -458,8 +546,9 @@ export type DecodeResult = {
  * @property {boolean} [linkage] GS1 DataBar linkage flag.
  * @property {boolean} [checkDigit] Whether an optional numeric check digit was validated.
  * @property {'pzn7'|'pzn8'} [pznVariant] PZN variant identified by the decoder.
- * @property {0|1|2|3} [mask] Han Xin data mask.
- * @property {boolean} [inverted] Han Xin module polarity.
+ * @property {0|1|2|3|4|5|6|7} [mask] Data mask.
+ * @property {0|1|2|3|4|5|'numeric'|'alphanumeric'|'byte'|'kanji'|'text'|'ascii'} [mode] Payload or symbol mode. The values depend on the format.
+ * @property {boolean} [inverted] Whether the symbol has inverted modules.
  * @property {string} [postalCode] PostBar postal code.
  * @property {string} [addressLocator] PostBar address locator.
  * @property {string} [customerInfo] PostBar customer information.

@@ -141,6 +141,7 @@ test/*
 !test/fixtures/pdf417-device-evidence.user-attestation.json
 !test/typecheck/
 !test/typecheck/encode-options.ts
+!test/typecheck/decode-results.ts
 !test/fuzz/
 test/fuzz/*
 !test/fuzz/property.test.js
