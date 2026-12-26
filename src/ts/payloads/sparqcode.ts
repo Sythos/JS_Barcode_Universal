@@ -84,6 +84,25 @@ function formatICalendarDate(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
+/**
+ * Escapes an iCalendar TEXT value per RFC 5545 §3.3.11: backslash, semicolon,
+ * comma and line break (CRLF, CR or LF). TEXT does not permit other control
+ * characters except TAB, and an unpaired surrogate has no UTF-8 form.
+ */
+function escapeICalendarText(value: string): string {
+  const text = String(value);
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]|\p{Surrogate}/u.test(text)) {
+    throw new EncodeError('SPARQCode: calendar text contains a control character or an unpaired surrogate');
+  }
+  return text.replace(/[\\;,]/g, '\\$&').replace(/\r\n|\r|\n/g, '\\n');
+}
+
+/** Reverses `escapeICalendarText` in one pass. An unknown escape stays unchanged. */
+function unescapeICalendarText(value: string): string {
+  return value.replace(/\\([\\;,nN])/g, (_, next: string) => (next === 'n' || next === 'N' ? '\n' : next));
+}
+
 /** Builds the payload text for one SPARQCode data type. */
 export function buildSPARQCodePayload(type: 'url', fields: SPARQCodeUrlFields): string;
 export function buildSPARQCodePayload(type: 'email', fields: SPARQCodeEmailFields): string;
@@ -143,12 +162,12 @@ export function buildSPARQCodePayload(type: SPARQCodeType, fields: object): stri
       const { summary, start, end, location, description } = fields as unknown as SPARQCodeICalendarFields;
       const lines = [
         'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT',
-        `SUMMARY:${summary}`,
+        `SUMMARY:${escapeICalendarText(summary)}`,
         `DTSTART:${formatICalendarDate(start)}`,
         `DTEND:${formatICalendarDate(end)}`,
       ];
-      if (location) lines.push(`LOCATION:${location}`);
-      if (description) lines.push(`DESCRIPTION:${description}`);
+      if (location) lines.push(`LOCATION:${escapeICalendarText(location)}`);
+      if (description) lines.push(`DESCRIPTION:${escapeICalendarText(description)}`);
       lines.push('END:VEVENT', 'END:VCALENDAR');
       return lines.join('\r\n');
     }
@@ -195,11 +214,11 @@ export function parseSPARQCodePayload(text: string): ParsedSPARQCode {
     return {
       type: 'icalendar',
       fields: {
-        ...(summary !== undefined ? { summary } : {}),
+        ...(summary !== undefined ? { summary: unescapeICalendarText(summary) } : {}),
         ...(start !== undefined ? { start: parseICalDate(start) } : {}),
         ...(end !== undefined ? { end: parseICalDate(end) } : {}),
-        ...(location !== undefined ? { location } : {}),
-        ...(description !== undefined ? { description } : {}),
+        ...(location !== undefined ? { location: unescapeICalendarText(location) } : {}),
+        ...(description !== undefined ? { description: unescapeICalendarText(description) } : {}),
       },
     };
   }
