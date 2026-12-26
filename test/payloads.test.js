@@ -473,6 +473,51 @@ test('SEPA QR: parser rejects malformed payloads', () => {
   for (const lines of bad) assert.throws(() => parseSEPAQR(lines.join('\n')), FormatError, lines.join('|'));
 });
 
+// Field name, payload line and maximum length of every limited line field.
+const SEPA_LIMITS = [
+  ['bic', 4, 11],
+  ['name', 5, 70],
+  ['iban', 6, 34],
+  ['purpose', 8, 4],
+  ['structuredReference', 9, 35],
+  ['unstructuredReference', 10, 140],
+  ['beneficiaryInfo', 11, 70],
+];
+
+function sepaPayload(line, value) {
+  const lines = ['BCD', '002', '1', 'SCT', '', 'Name', 'DE89370400440532013000', '', '', '', '', ''];
+  lines[line] = value;
+  return lines.join('\n');
+}
+
+test('SEPA QR: builder and parser accept every field at its length limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max);
+    assert.equal(parseSEPAQR(sepaPayload(line, value))[key], value, key);
+    assert.equal(parseSEPAQR(buildSEPAQR({ ...SEPA_BASE, [key]: value }))[key], value, key);
+  }
+});
+
+test('SEPA QR: builder and parser reject every field one character over its limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max + 1);
+    assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, [key]: value }), EncodeError, key);
+  }
+});
+
+test('SEPA QR: parser rejects control characters in every limited field', () => {
+  for (const [key, line] of SEPA_LIMITS) {
+    for (const value of ['a\rb', 'a\u0000b', 'a\tb', 'a\u007Fb']) {
+      assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    }
+  }
+});
+
+test('SEPA QR: builder rejects a version that the parser rejects', () => {
+  assert.throws(() => buildSEPAQR({ ...SEPA_BASE, version: '003' }), EncodeError);
+});
+
 test('Swiss QR-bill: amounts reject NaN and Infinity and use two decimals', () => {
   for (const amount of [NaN, Infinity, -Infinity, 0, 1e12]) {
     assert.throws(() => buildSwissQR({ ...SWISS_BASE, amount }), EncodeError);
