@@ -17,7 +17,10 @@ The effective package metadata says:
 ~~~json
 {
   "license": "MIT",
-  "sideEffects": false,
+  "sideEffects": [
+    "./bundle/sythos-barcode.js",
+    "./bundle/sythos-barcode.iife-wrapper.js"
+  ],
   "engines": { "node": ">=24" }
 }
 ~~~
