@@ -899,6 +899,7 @@ source or table is shipped.
 
 `compactpdf417` implements the truncated PDF417 geometry with Text, Byte and
 Numeric compaction. It has a clean raster detector and direct matrix decoder.
+The `encodeCompactPDF417` function also accepts a `number[]` of bytes from 0 to 255.
 
 EAN-2 and EAN-5 are writable supplements exposed by the `oned` subpath and by
 the generic `ean2` and `ean5` format IDs. The image reader recognizes them only
