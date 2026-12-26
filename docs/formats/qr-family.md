@@ -145,6 +145,17 @@ detects which of these ten conventions a payload follows and returns its
 `type` alongside the same structured `fields` shape the matching
 `encodeSPARQCode` call accepted.
 
+The `'icalendar'` type escapes `summary`, `location` and `description` as
+RFC 5545 section 3.3.11 specifies:
+
+- A backslash, a semicolon and a comma get a backslash before them.
+- A line break (CRLF, CR or LF) becomes `\n`. The parser returns it as LF.
+- Other control characters (except TAB) and unpaired surrogates cause an
+  `EncodeError`.
+
+The parser reverses these escapes. An older payload without escapes still
+parses. However, the parser reads `\\`, `\;`, `\,`, `\n` and `\N` in it as escapes.
+
 **vCard** (RFC 6350) builds a correctly escaped vCard 3.0 contact card,
 and reads one back with `decodeVCard`:
 
