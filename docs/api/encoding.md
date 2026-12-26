@@ -21,29 +21,37 @@ currently accepted by the root facade:
 | Option | Values | Used by |
 | --- | --- | --- |
 | `format` | A registry id such as `qr`, `datamatrix`, `code128` or `pdf417` | Selects the symbology. Default: `qr`. |
-| `ecc` | QR `L`/`M`/`Q`/`H` or Han Xin `L1`/`L2`/`L3`/`L4` (or `1`–`4`) | QR Code or Han Xin error correction. |
-| `version` | QR version `1`–`40` or Han Xin version `1`–`3` | The selected 2D format, when a fixed version is needed. |
+| `ecc` | QR `L`/`M`/`Q`/`H`, Han Xin `L1`–`L4` (or `1`–`4`), Micro QR M1 `DETECT` | QR-family and Han Xin error correction. rMQR permits `M` and `H`. |
+| `version` | QR `1`–`40`, Han Xin `1`–`3`, Micro QR `M1`–`M4`, rMQR `1`–`32` or a geometry such as `R7x43` | A fixed version or geometry. |
 | `checkDigit` | `boolean` | Optional check digits for supported linear writers. |
 | `fullAscii` | `boolean` | Code 39 extended character mapping. |
-| `gs1` | `boolean` | Emits a leading FNC1 for GS1-128-compatible Code 128 output. |
+| `gs1` | `boolean` | Emits a leading FNC1, for example for GS1-128. |
+| `variant` | A name, or a MicroPDF417 number `1`–`34` | PZN, Code 25, DataBar and MicroPDF417 variants. |
+| `start`, `stop` | `A`, `B`, `C`, `D` | Codabar start and stop characters. |
 | `layers` | `number` | Forces Aztec layer selection. |
 | `compact` | `boolean` | Forces the Aztec Compact or Full shape. |
 | `eccPercent` | `number` | Requested Aztec error-correction percentage. |
+| `inverted` | `boolean` | Aztec Rune polarity. |
 | `eccLevel` | `0`–`8` | PDF417 error-correction level. |
-| `columns` | `1`–`30` | PDF417 column count. |
-| `rows` | `3`–`90` for PDF417, `2`–`16` for Code 16K | Stacked symbol row count. |
-| `rowHeight` | `number` | PDF417 or Code 16K row height in modules. |
-| `separatorHeight` | positive integer | Code 16K separator height in modules. |
-| `mode` | `A`, `B`, `C`, Code 16K mode number or Han Xin `auto`/`numeric`/`text`/`byte` | Code 16K data set or Han Xin payload mode. |
-| `mask` | `0`–`3` | Han Xin data mask. |
+| `columns` | `number` | PDF417-family, Codablock-F and DotCode column count. |
+| `rows` | `3`–`90` for PDF417, `2`–`16` for Code 16K | Stacked symbol and DotCode row count. |
+| `width`, `height` | `number` | DotCode dimensions. `height` also sets the DataBar height. |
+| `rowHeight` | `number` | Stacked row height in modules. |
+| `separatorHeight` | positive integer | Code 16K, Codablock-F and DataBar Stacked separator height. |
+| `mode` | Micro QR and rMQR `numeric`/`alphanumeric`/`byte`/`kanji` (rMQR also `auto`), Han Xin `auto`/`numeric`/`text`/`byte`, MaxiCode `2`–`5`, Code 16K `A`/`B`/`C` or `0`–`4`, Telepen `ascii`/`numeric` | Payload or symbol mode. |
+| `mask` | QR and FrameQR `0`–`7`; Micro QR, Han Xin and DotCode `0`–`3` | Data mask. |
+| `charset` | QR, FrameQR and rMQR `auto`/`utf-8`/`iso-8859-1`, Aztec `utf-8`, MaxiCode `latin1` | Character set. |
+| `shape` | `any`, `square`, `rectangular` | Data Matrix symbol shape. |
+| `encoding` | Data Matrix `ascii`/`base256`, DotCode `utf8`/`latin1`/`binary` | Payload encoding. |
 | `compaction` | `auto`, `text`, `byte`, `numeric` | PDF417 compaction preference. |
-| `eci` | `number` | MicroPDF417 byte-compaction ECI assignment; the public facade documents `3` and `26`. |
-| `aspectRatio` | `number` | Preferred MicroPDF417 aspect ratio. |
-| `canvas` | Object | Canvas reservation for the Sythos Canvas QR profile. |
+| `eci` | `3` or `26` | rMQR and MicroPDF417 ECI assignment. |
+| `aspectRatio` | `number` | Preferred PDF417-family or DotCode aspect ratio. |
+| `canvas`, `kanji` | Object, `boolean` | FrameQR Code canvas reservation and Kanji mode. |
 
-Format-specific options are not silently universal. For example, `ecc` is a
-QR setting and `columns` is a PDF417 setting. Invalid payloads, unsupported
-combinations and values that do not fit are rejected with an encoding error.
+The formats share one public option type. A successful type check does not
+prove that the selected format uses an option. An encoder can ignore an option
+of a different format. Invalid payloads and values that do not fit are rejected
+with an encoding error.
 
 ## Current format ids
 
