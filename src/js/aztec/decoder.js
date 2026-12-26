@@ -277,7 +277,7 @@ function correctAndUnstuff(raw, layers, dataCodewords) {
  */
 function bytesToText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         let s = '';

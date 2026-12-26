@@ -39,3 +39,9 @@ test('PDF417 mixed-mode parsing preserves segment order and UTF-8 shifts', () =>
   assert.equal(decodePdf417Compaction(compactPdf417Bytes('')), '');
   assert.throws(() => decodePdf417Compaction([924, 429, 11, 71, 222, 856]), /exceeds six bytes/);
 });
+
+test('PDF417 UTF-8 keeps U+FEFF in byte segments and shifted bytes', () => {
+  assert.equal(decodePdf417Compaction(compactPdf417Bytes('\uFEFFABC')), '\uFEFFABC');
+  // Text "AB", three shifted bytes, then text "AB".
+  assert.equal(decodePdf417Compaction([927, 26, 1, 913, 239, 913, 187, 913, 191, 900, 1]), 'AB\uFEFFAB');
+});

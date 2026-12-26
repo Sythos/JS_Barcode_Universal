@@ -357,7 +357,7 @@ function decodeBytes(bytes, eci, charset) {
     const label = ECI_LABELS[eci];
     if (label) {
       try {
-        return new TextDecoder(label).decode(bytes);
+        return new TextDecoder(label, { ignoreBOM: true }).decode(bytes);
       } catch (e) {
         /* Unsupported label on this platform; fall through. */
       }
@@ -365,7 +365,7 @@ function decodeBytes(bytes, eci, charset) {
   } else {
     if (charset === 'iso-8859-1') return latin1(bytes);
     try {
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch (e) {
       if (charset === 'utf-8') throw new FormatError('QR: invalid UTF-8 byte segment');
       /* Not valid UTF-8; it is Latin-1. */

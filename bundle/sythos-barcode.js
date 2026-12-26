@@ -10916,7 +10916,7 @@ function decodeBytes(bytes, eci, charset) {
         const label = ECI_LABELS[eci];
         if (label) {
             try {
-                return new TextDecoder(label).decode(bytes);
+                return new TextDecoder(label, { ignoreBOM: true }).decode(bytes);
             }
             catch (e) {
                 /* Unsupported label on this platform; fall through. */
@@ -10927,7 +10927,7 @@ function decodeBytes(bytes, eci, charset) {
         if (charset === 'iso-8859-1')
             return latin1(bytes);
         try {
-            return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
         }
         catch (e) {
             if (charset === 'utf-8')
@@ -12678,7 +12678,7 @@ function correctAndUnstuff(raw, layers, dataCodewords) {
  */
 function bytesToText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         let s = '';
@@ -13135,7 +13135,7 @@ function decodeUtf8(bytes, eci) {
     if (eci !== 26)
         throw new FormatError(`PDF417 ECI: unsupported assignment number ${eci}`);
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
     }
     catch {
         throw new FormatError('PDF417 byte: invalid UTF-8 sequence');
@@ -16766,7 +16766,7 @@ function deinterleave(codewords, v, ecc) {
 function decodeBytes(bytes, eci) {
     if (eci === 26) {
         try {
-            return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes);
         }
         catch { /* Fall through to exact ISO-8859-1. */ }
     }
@@ -22328,7 +22328,9 @@ function decodeMaxiCodeText(words) {
         chars.push(String.fromCharCode(character));
     }
     const text = chars.join('');
-    return { text, bytes: Uint8Array.from(chars.map((character) => character.charCodeAt(0))) };
+    // One entry of `chars` can hold many characters (numeric shift), so the
+    // bytes come from the joined text: one Latin-1 byte for each character.
+    return { text, bytes: Uint8Array.from(text, (character) => character.charCodeAt(0)) };
 }
 /** @param {number[]} primary @param {2|3} mode */
 function decodePrimary(primary, mode) {
@@ -24954,7 +24956,7 @@ function decodePayload(data) {
     let text = '';
     let encoding = 'latin1';
     try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes));
         encoding = 'utf8';
     }
     catch {
@@ -25997,7 +25999,7 @@ function utf8Bytes(text) {
 }
 function decodeByteText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         // A byte-mode symbol is allowed to carry arbitrary octets.  Preserve

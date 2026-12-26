@@ -384,7 +384,7 @@ function decodePayload(data: readonly number[]) {
   let text = '';
   let encoding: 'utf8' | 'latin1' = 'latin1';
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes));
     encoding = 'utf8';
   } catch {
     for (const byte of bytes) text += String.fromCharCode(byte);
