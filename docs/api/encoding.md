@@ -46,12 +46,23 @@ currently accepted by the root facade:
 | `compaction` | `auto`, `text`, `byte`, `numeric` | PDF417 compaction preference. |
 | `eci` | `3` or `26` | rMQR and MicroPDF417 ECI assignment. |
 | `aspectRatio` | `number` | Preferred PDF417-family or DotCode aspect ratio. |
-| `canvas`, `kanji` | Object, `boolean` | FrameQR Code canvas reservation and Kanji mode. |
+| `canvas`, `kanji` | Object, `boolean` | FrameQR Code canvas reservation; Kanji mode of QR and FrameQR. |
+| `wideRatio` | `2`–`8` (Code 39: `2` or `3`) | Wide-bar ratio of Code 39, ITF, Codabar, Code 11 and Code 25. |
 
 The formats share one public option type. A successful type check does not
-prove that the selected format uses an option. An encoder can ignore an option
-of a different format. Invalid payloads and values that do not fit are rejected
-with an encoding error.
+prove that the selected format uses an option. `encode()` checks this at
+runtime. It throws an `EncodeError` for an option or a value that the selected
+format does not support.
+
+The check has these exceptions:
+
+- An unset option (`undefined` or `null`) is valid for every format.
+- A `false` switch, for example `gs1: false`, is valid for every format.
+- `checkDigit: true` is valid for a format with a mandatory check character.
+- A name that is not an encode option, for example `margin`, is ignored.
+
+A renderer option with the same name as an encode option is checked. For
+example, pass `scale` to the renderer, not to `encode()`.
 
 ## Current format ids
 

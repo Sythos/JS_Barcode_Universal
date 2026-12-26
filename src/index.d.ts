@@ -266,6 +266,7 @@ export type EncodeOptions = QREncodeOptions | FrameQREncodeOptions | OtherEncode
  * @param {number} [options.canvas.centerY] Canvas centre Y in QR modules.
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
+ * @throws {EncodeError} If the selected format does not support an option or its value.
  */
 export declare function encode<F extends string>(
     text: EncodeInput,

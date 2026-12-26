@@ -48,6 +48,7 @@ import { BitMatrix } from './js/core/bit-matrix.js';
 import { EncodeError, NotFoundError } from './js/core/errors.js';
 import { LuminanceSource, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './js/image/luminance.js';
 import { binarize } from './js/image/binarizer.js';
+import { checkEncodeOptions } from './js/encode-options.js';
 import { ONED_FORMATS, encodeCode32, encodePZN, encodeStandard2of5, encodeIndustrial2of5, encodeIATA2of5, encodePostnet, encodePlanet, encodeRM4SCC, encodeKIX, encodeAustraliaPost, encodeJapanPost, encodeIMB, } from './js/oned/index.js';
 import { decodeOneD } from './js/oned/reader.js';
 import { encodeTelepen, encodeTelepenNumeric } from './js/oned/telepen.js';
@@ -384,10 +385,12 @@ export function listFormats() {
  * @param {number} [options.canvas.centerY] Canvas centre Y in QR modules.
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
+ * @throws {EncodeError} If the selected format does not support an option or its value.
  */
 export function encode(text, options = {}) {
     const format = String(options.format ?? 'qr').toLowerCase();
     const value = typeof text === 'number' ? String(text) : text;
+    checkEncodeOptions(format, options);
     if (typeof value !== 'string') {
         if (format === 'gs1composite' || format === 'gs1-composite' || format === 'composite') {
             return composite.encodeGS1Composite(value, options);

@@ -248,6 +248,9 @@ export function encodeMicroQR(text: unknown, options: MicroQrOptions = {}) {
   const wantedVersion = parseVersion(options.version);
   const wantedEcc = options.ecc == null ? null : String(options.ecc).toUpperCase();
   if (wantedEcc === 'H') throw new EncodeError('Micro QR: error correction level H is unavailable');
+  if (wantedEcc != null && !['L', 'M', 'Q', 'DETECT'].includes(wantedEcc)) {
+    throw new EncodeError(`Micro QR: error correction level must be L, M, Q or DETECT, got "${options.ecc}"`);
+  }
   if (options.mask != null && (!Number.isInteger(options.mask) || options.mask < 0 || options.mask > 3)) {
     throw new EncodeError(`Micro QR: mask must be an integer 0-3, got ${options.mask}`);
   }

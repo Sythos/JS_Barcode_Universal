@@ -780,10 +780,14 @@
 
   var lastMatrix = null;
 
+  // RM4SCC is not in this list. With checkDigit, it reads the last character as a check character.
+  var OPTIONAL_CHECK_DIGIT = ['code39', 'itf', 'standard2of5', 'industrial2of5', 'iata2of5',
+    'datalogic2of5', 'matrix2of5', 'code11', 'msi', 'postnet', 'planet'];
+
   function currentOptions() {
     var options = { format: formatSel.value };
-    // With checkDigit, RM4SCC reads the last character as a check character.
-    if (formatSel.value !== 'rm4scc') options.checkDigit = true;
+    // Send checkDigit only to the formats that have an optional check digit.
+    if (OPTIONAL_CHECK_DIGIT.indexOf(formatSel.value) !== -1) options.checkDigit = true;
     // The QR controls are hidden for other formats, so do not send them.
     if (isQRLike()) {
       options.ecc = el('ecc').value;

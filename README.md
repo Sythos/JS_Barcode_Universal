@@ -1087,6 +1087,7 @@ unsupported ECI, FNC1/GS1 and Structured Append features are rejected explicitly
 `ecc: 'M' | 'H'`, optional geometry/version constraints and ECI 3 or 26 for byte payloads. The FrameQR
 Code profile accepts `canvas: { shape: 'square' | 'circle' | 'diamond', size, width, height,
 centerX, centerY, angle }`; it is non-certified and separate from DENSO FrameQR.
+`encode()` throws an `EncodeError` for an option that the selected format does not support.
 
 ```js
 encode('5901234123457', { format: 'ean13' })
