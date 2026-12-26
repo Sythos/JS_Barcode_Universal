@@ -1446,7 +1446,7 @@ function encodeUPCE(value) {
  */
 function encodeCode39(value, options = {}) {
     const { checkDigit = false, fullAscii = false, wideRatio = 3 } = options;
-    if (wideRatio < 2 || wideRatio > 3) {
+    if (wideRatio !== 2 && wideRatio !== 3) {
         throw new EncodeError(`Code 39: wide ratio must be 2 or 3, got ${wideRatio}`);
     }
     let text = value;
