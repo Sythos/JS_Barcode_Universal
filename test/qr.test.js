@@ -456,6 +456,25 @@ test('qr: no-ECI compatibility is explicit and does not change raw bytes', () =>
   }
 });
 
+test('qr: a leading U+FEFF stays in UTF-8 text', () => {
+  const text = '\uFEFFABC';
+  const bytes = [...new TextEncoder().encode(text)];
+  for (const charset of ['auto', 'utf-8']) {
+    const symbol = encodeQR(text, { charset });
+    for (const readCharset of ['auto', 'utf-8']) {
+      const result = decodeQR(symbol, { charset: readCharset });
+      assert.equal(result.text, text);
+      assert.deepEqual([...result.bytes], bytes);
+    }
+  }
+  // A later byte segment also keeps the character, with and without ECI 26.
+  const part = { mode: 'byte', text: '\xEF\xBB\xBFB' };
+  for (const eci of [[], [{ mode: 'eci', text: '26' }]]) {
+    const symbol = fnc1Fixture([...eci, { mode: 'byte', text: 'A' }, part], 'none');
+    assert.equal(decodeQR(symbol).text, 'A\uFEFFB');
+  }
+});
+
 function fnc1Fixture(parts, position = 'first', applicationIndicator = 0) {
   const writer = new BitWriter();
   if (position === 'first') writer.put(5, 4);

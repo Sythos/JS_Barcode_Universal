@@ -70,7 +70,7 @@ function deinterleave(codewords, v, ecc) {
 
 function decodeBytes(bytes, eci) {
   if (eci === 26) {
-    try { return new TextDecoder('utf-8', { fatal: false }).decode(bytes); } catch { /* Fall through to exact ISO-8859-1. */ }
+    try { return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes); } catch { /* Fall through to exact ISO-8859-1. */ }
   }
   // The TextDecoder label iso-8859-1 selects Windows-1252, so convert each byte directly.
   let text = '';
