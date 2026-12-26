@@ -65,6 +65,16 @@ const SEGMENT_TERMINATOR = '\r'; // CR, ASCII 0x0D
 const COMPLIANCE_INDICATOR = '@';
 // The separators are control characters. A value must not contain a control character.
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/;
+// '@' + LF + RS + CR + "ANSI " + iin(6) + aamvaVersion(2) + jurisdictionVersion(2) + numberOfEntries(2)
+const HEADER_LENGTH = 21;
+// Subfile type(2) + offset(4) + length(4).
+const DESIGNATOR_LENGTH = 10;
+// The largest value of a four-digit length field.
+const MAX_SUBFILE_LENGTH = 9999;
+// Versions 02 to 10 share this header layout. Version 01 has no jurisdiction version field.
+const SUPPORTED_VERSION = /^(?:0[2-9]|10)$/;
+// "DL", "ID" or a jurisdiction-specific "Z" subfile.
+const SUBFILE_TYPE = /^(?:DL|ID|Z[A-Z])$/;
 function requireField(value, name) {
     if (!value)
         throw new EncodeError(`AAMVA: ${name} is required`);
@@ -115,14 +125,19 @@ export function buildAAMVA(fields) {
     const aamvaVersion = fields.aamvaVersion ?? '10';
     const jurisdictionVersion = fields.jurisdictionVersion ?? '00';
     const documentType = fields.documentType ?? 'DL';
-    if (CONTROL_CHARACTER.test(`${aamvaVersion}${jurisdictionVersion}${documentType}`)) {
-        throw new EncodeError('AAMVA: header values must not contain control characters');
-    }
+    if (!SUPPORTED_VERSION.test(aamvaVersion))
+        throw new EncodeError('AAMVA: aamvaVersion must be from 02 to 10');
+    if (!/^\d{2}$/.test(jurisdictionVersion))
+        throw new EncodeError('AAMVA: jurisdictionVersion must be exactly 2 digits');
+    if (documentType !== 'DL' && documentType !== 'ID')
+        throw new EncodeError('AAMVA: documentType must be DL or ID');
     const subfileBody = documentType + buildSubfileElements(fields) + SEGMENT_TERMINATOR;
     const subfileLength = subfileBody.length;
+    if (subfileLength > MAX_SUBFILE_LENGTH)
+        throw new EncodeError('AAMVA: the subfile is longer than 9999 characters');
     // Fixed header: @ + LF + RS + CR + "ANSI " + IIN(6) + version(2) + jurisdictionVersion(2) + numberOfEntries(2)
     const header = `${COMPLIANCE_INDICATOR}${DATA_ELEMENT_SEPARATOR}${RECORD_SEPARATOR}${SEGMENT_TERMINATOR}ANSI ${iin}${aamvaVersion}${jurisdictionVersion}01`;
-    const designatorOffset = header.length + 10; // one 10-byte subfile designator entry
+    const designatorOffset = header.length + DESIGNATOR_LENGTH; // one subfile designator entry
     const designator = documentType + String(designatorOffset).padStart(4, '0') + String(subfileLength).padStart(4, '0');
     const payload = header + designator + subfileBody;
     // The subfile length counts characters. It equals the byte count only for ASCII text.
@@ -134,14 +149,57 @@ export function buildAAMVA(fields) {
 export function encodeAAMVA(fields, options = {}) {
     return encodePDF417(buildAAMVA(fields), { compaction: 'byte', ...options });
 }
-// '@' + LF + RS + CR + "ANSI " + iin(6) + aamvaVersion(2) + jurisdictionVersion(2) + numberOfEntries(2)
-const HEADER_LENGTH = 21;
+/** Reads a header field that must be exactly `width` decimal digits. */
+function readDigits(text, start, width, name) {
+    const value = text.slice(start, start + width);
+    if (value.length !== width || !/^\d+$/.test(value)) {
+        throw new FormatError(`AAMVA: ${name} must be exactly ${width} digits`);
+    }
+    return value;
+}
 /**
- * Parses an AAMVA DL/ID payload (as built by `buildAAMVA`) back into
- * structured fields, using the same fixed header/designator/subfile
- * layout. Scoped to a single-subfile ("DL"/"ID" only) symbol, matching
- * what `buildAAMVA` itself produces. Rejects control characters inside a
- * value, duplicate elements and empty mandatory elements.
+ * Validates every subfile designator and subfile, and returns the single
+ * "DL"/"ID" subfile. The subfiles must follow the designator table without
+ * gaps, in table order, and must end where the payload ends.
+ */
+function readSubfiles(text, count) {
+    let expectedOffset = HEADER_LENGTH + count * DESIGNATOR_LENGTH;
+    let document;
+    for (let index = 0; index < count; index++) {
+        const start = HEADER_LENGTH + index * DESIGNATOR_LENGTH;
+        const type = text.slice(start, start + 2);
+        if (!SUBFILE_TYPE.test(type))
+            throw new FormatError('AAMVA: invalid subfile type');
+        const offset = Number(readDigits(text, start + 2, 4, 'subfile offset'));
+        const length = Number(readDigits(text, start + 6, 4, 'subfile length'));
+        if (offset !== expectedOffset)
+            throw new FormatError(`AAMVA: invalid start of subfile ${type}`);
+        expectedOffset = offset + length;
+        if (expectedOffset > text.length)
+            throw new FormatError(`AAMVA: truncated subfile ${type}`);
+        const body = text.slice(offset, expectedOffset);
+        // The only CR of a subfile is its last character.
+        if (body.slice(0, 2) !== type || body.indexOf(SEGMENT_TERMINATOR) !== body.length - 1) {
+            throw new FormatError(`AAMVA: malformed subfile ${type}`);
+        }
+        if (type === 'DL' || type === 'ID') {
+            if (document)
+                throw new FormatError('AAMVA: more than one DL/ID subfile');
+            document = { documentType: type, body };
+        }
+    }
+    if (expectedOffset !== text.length)
+        throw new FormatError('AAMVA: data after the last subfile');
+    if (!document)
+        throw new FormatError('AAMVA: no DL/ID subfile');
+    return document;
+}
+/**
+ * Parses an AAMVA DL/ID payload of version 02 to 10 back into structured
+ * fields. The parser validates the header and all subfiles. It returns the
+ * fields of the "DL"/"ID" subfile only, not of jurisdiction-specific subfiles.
+ * In that subfile, it rejects control characters inside a value, duplicate
+ * elements and empty mandatory elements.
  */
 export function parseAAMVA(text) {
     if (text[0] !== COMPLIANCE_INDICATOR
@@ -149,19 +207,15 @@ export function parseAAMVA(text) {
         || text.slice(4, 9) !== 'ANSI ') {
         throw new FormatError('AAMVA: not a recognized DL/ID payload');
     }
-    const iin = text.slice(9, 15);
-    const aamvaVersion = text.slice(15, 17);
-    const jurisdictionVersion = text.slice(17, 19);
-    const documentType = text.slice(HEADER_LENGTH, HEADER_LENGTH + 2);
-    if (CONTROL_CHARACTER.test(`${iin}${aamvaVersion}${jurisdictionVersion}${documentType}`)) {
-        throw new FormatError('AAMVA: control character in a header value');
-    }
-    const offset = Number(text.slice(HEADER_LENGTH + 2, HEADER_LENGTH + 6));
-    const length = Number(text.slice(HEADER_LENGTH + 6, HEADER_LENGTH + 10));
-    const subfileBody = text.slice(offset, offset + length);
-    if (subfileBody.slice(0, 2) !== documentType || subfileBody[subfileBody.length - 1] !== SEGMENT_TERMINATOR) {
-        throw new FormatError('AAMVA: malformed subfile');
-    }
+    const iin = readDigits(text, 9, 6, 'iin');
+    const aamvaVersion = readDigits(text, 15, 2, 'aamvaVersion');
+    if (!SUPPORTED_VERSION.test(aamvaVersion))
+        throw new FormatError(`AAMVA: unsupported version ${aamvaVersion}`);
+    const jurisdictionVersion = readDigits(text, 17, 2, 'jurisdictionVersion');
+    const count = Number(readDigits(text, 19, 2, 'number of entries'));
+    if (count === 0)
+        throw new FormatError('AAMVA: number of entries must not be zero');
+    const { documentType, body: subfileBody } = readSubfiles(text, count);
     const elements = {};
     for (const line of subfileBody.slice(2, -1).split(DATA_ELEMENT_SEPARATOR)) {
         if (CONTROL_CHARACTER.test(line))

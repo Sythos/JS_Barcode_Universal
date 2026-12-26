@@ -1447,7 +1447,7 @@ function encodeUPCE(value) {
  */
 function encodeCode39(value, options = {}) {
     const { checkDigit = false, fullAscii = false, wideRatio = 3 } = options;
-    if (wideRatio < 2 || wideRatio > 3) {
+    if (wideRatio !== 2 && wideRatio !== 3) {
         throw new EncodeError(`Code 39: wide ratio must be 2 or 3, got ${wideRatio}`);
     }
     let text = value;
@@ -4551,7 +4551,8 @@ function classifyBars(image) {
     return { states, unit, bounds: { x: runs[0].start, y: minY, width: runs[runs.length - 1].end - runs[0].start, height: maxY - minY } };
 }
 function canonicalFormat(value) {
-    return POSTAL_ALIASES[String(value).toLowerCase()] ?? null;
+    const name = String(value).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(POSTAL_ALIASES, name) ? POSTAL_ALIASES[name] : null;
 }
 /** Decode a postal raster, returning only structurally complete symbols. */
 function decodePostal(image, options = {}) {
@@ -10915,7 +10916,7 @@ function decodeBytes(bytes, eci, charset) {
         const label = ECI_LABELS[eci];
         if (label) {
             try {
-                return new TextDecoder(label).decode(bytes);
+                return new TextDecoder(label, { ignoreBOM: true }).decode(bytes);
             }
             catch (e) {
                 /* Unsupported label on this platform; fall through. */
@@ -10926,7 +10927,7 @@ function decodeBytes(bytes, eci, charset) {
         if (charset === 'iso-8859-1')
             return latin1(bytes);
         try {
-            return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
         }
         catch (e) {
             if (charset === 'utf-8')
@@ -12677,7 +12678,7 @@ function correctAndUnstuff(raw, layers, dataCodewords) {
  */
 function bytesToText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         let s = '';
@@ -13134,7 +13135,7 @@ function decodeUtf8(bytes, eci) {
     if (eci !== 26)
         throw new FormatError(`PDF417 ECI: unsupported assignment number ${eci}`);
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
     }
     catch {
         throw new FormatError('PDF417 byte: invalid UTF-8 sequence');
@@ -16765,7 +16766,7 @@ function deinterleave(codewords, v, ecc) {
 function decodeBytes(bytes, eci) {
     if (eci === 26) {
         try {
-            return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes);
         }
         catch { /* Fall through to exact ISO-8859-1. */ }
     }
@@ -22327,7 +22328,9 @@ function decodeMaxiCodeText(words) {
         chars.push(String.fromCharCode(character));
     }
     const text = chars.join('');
-    return { text, bytes: Uint8Array.from(chars.map((character) => character.charCodeAt(0))) };
+    // One entry of `chars` can hold many characters (numeric shift), so the
+    // bytes come from the joined text: one Latin-1 byte for each character.
+    return { text, bytes: Uint8Array.from(text, (character) => character.charCodeAt(0)) };
 }
 /** @param {number[]} primary @param {2|3} mode */
 function decodePrimary(primary, mode) {
@@ -24953,7 +24956,7 @@ function decodePayload(data) {
     let text = '';
     let encoding = 'latin1';
     try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes));
         encoding = 'utf8';
     }
     catch {
@@ -25996,7 +25999,7 @@ function utf8Bytes(text) {
 }
 function decodeByteText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         // A byte-mode symbol is allowed to carry arbitrary octets.  Preserve
@@ -28412,6 +28415,11 @@ const hanXinCanEncode = typeof hanxin.encodeHanXin === 'function';
 const hanXinCanDecode = typeof hanxin.detectAndDecodeHanXin === 'function';
 const gs1CompositeCanEncode = typeof composite.encodeGS1Composite === 'function';
 const gs1CompositeCanDecode = typeof composite.detectAndDecodeGS1Composite === 'function';
+// Only own properties of the registry are format names. An inherited name,
+// such as "constructor", is an unknown format.
+function isOneDFormat(name) {
+    return Object.prototype.hasOwnProperty.call(ONED_FORMATS, name);
+}
 /**
  * Every format this build supports.
  *
@@ -28638,7 +28646,7 @@ function encode(text, options = {}) {
         if (format === 'dotcode' || format === 'dot-code') {
             return dotcode.encodeDotCode(value, options);
         }
-        const entry = ONED_FORMATS[format];
+        const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
         if (entry)
             return entry.encode(value, options);
         throw new EncodeError('This barcode format requires a text payload');
@@ -28754,7 +28762,7 @@ function encode(text, options = {}) {
     if (format === 'imb' || format === 'onecode' || format === 'usps-onecode') {
         return encodeIMB(value);
     }
-    const entry = ONED_FORMATS[format];
+    const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
     if (!entry) {
         const known = [...Object.keys(ONED_FORMATS), 'telepennumeric', 'telepen-numeric',
             'code32', 'italian-pharmacode', 'pzn', 'pzn7', 'pzn8',
@@ -28867,7 +28875,7 @@ function decode(image, options = {}) {
         'usps-postnet', 'usps-planet', 'royalmail', 'royal-mail',
         'australia-post', 'australiapost', 'japan-post', 'onecode', 'usps-onecode',
     ]);
-    const wantOneD = !want || [...want].some((f) => f in ONED_FORMATS || oneDAliases.has(f));
+    const wantOneD = !want || [...want].some((f) => isOneDFormat(f) || oneDAliases.has(f));
     const wantTwoD = wantQR || wantDataMatrix || wantAztec || wantAztecRune || wantPDF417
         || wantCompactPDF417 || wantMicroPDF417 || wantMicroQR || wantRMQR || wantFrameQR || wantMaxiCode
         || wantCodablockF || wantCode16K || wantDotCode || wantHanXin || wantGS1Composite
@@ -29172,7 +29180,7 @@ function decode(image, options = {}) {
         }
         if (wantOneD) {
             const oneDFormats = want
-                ? [...want].filter((f) => f in ONED_FORMATS || oneDAliases.has(f))
+                ? [...want].filter((f) => isOneDFormat(f) || oneDAliases.has(f))
                 : null;
             // A linear symbol rotated away from the horizontal has no usable
             // horizontal scanline. The strict camera profile adds normalized

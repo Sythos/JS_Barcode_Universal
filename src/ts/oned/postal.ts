@@ -780,7 +780,8 @@ function classifyBars(image: BitMatrix): PostalBars | null {
 }
 
 function canonicalFormat(value: string): PostalFormat | null {
-  return POSTAL_ALIASES[String(value).toLowerCase()] ?? null;
+  const name = String(value).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(POSTAL_ALIASES, name) ? POSTAL_ALIASES[name] : null;
 }
 
 /** Decode a postal raster, returning only structurally complete symbols. */

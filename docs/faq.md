@@ -121,11 +121,15 @@ schemes and hosts, and keep application actions behind an allow-list.
 
 ## Where should I report a vulnerability?
 
-Do not put exploit details in a public Issue. Use GitHub Private Vulnerability
-Reporting and notify `devsec@sythos.net` for High or Critical impact, including
-code execution, data exposure, package/CI compromise, host compromise or an
-input-validation trust-boundary bypass. Ordinary non-security bugs belong in
-Issues after security impact has been ruled out. Read [SECURITY.md](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md).
+Do not put exploit details in a public Issue. Select the route by impact:
+
+- Send host, runner, package-integrity or infrastructure compromise to `devsec@sythos.net`.
+- Open a public Issue for confirmed code execution without host compromise.
+- Use GitHub Private Vulnerability Reporting for other suspected vulnerabilities.
+  Also email `devsec@sythos.net` for High or Critical impact.
+
+Ordinary non-security bugs belong in Issues after security impact has been ruled
+out. Read [SECURITY.md](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md).
 
 ## Are ZXing, Zint or other barcode libraries dependencies?
 

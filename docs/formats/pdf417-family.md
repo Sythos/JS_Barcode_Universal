@@ -130,12 +130,25 @@ fixed header, subfile designator and Table D.3 elements back into the
 same structured fields `encodeAAMVA` accepted, including the version and
 truncation-code defaults `buildAAMVA` fills in when they're omitted.
 
-The two functions apply these rules to keep the data unambiguous:
+The builder and the parser accept AAMVA versions `02` to `10`. The parser
+examines the header and each subfile descriptor. It rejects a payload if:
+
+- a numeric header field does not have the correct width;
+- a subfile type is not `DL`, `ID` or a jurisdiction `Z` type;
+- a subfile does not start at the end of the previous item;
+- a declared length is not equal to the length of the complete subfile;
+- data follows the last subfile.
+
+The parser accepts more than one subfile. It returns the fields of the `DL` or
+`ID` subfile only.
+
+The two functions also apply these rules to keep the data unambiguous:
 
 - A value must contain ASCII characters only.
 - A value must not contain a control character (codes 0 to 31, and 127).
   This rule includes the LF, RS and CR separators.
-- `parseAAMVA` rejects an element ID that occurs more than one time.
+- `parseAAMVA` rejects an element ID that occurs more than one time in the `DL`
+  or `ID` subfile.
 - A mandatory element must not be empty.
 
 `buildAAMVA` throws `EncodeError` and `parseAAMVA` throws `FormatError` when
