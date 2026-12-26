@@ -275,15 +275,19 @@ export function parseSwissQR(text: string): SwissQRFields {
   const referenceLine = lines[28];
   const unstructuredMessage = lines[29];
 
+  const isQr = isQrIban(iban);
   if (referenceType === 'QRR') {
+    if (!isQr) throw new FormatError("Swiss QR-bill: referenceType 'QRR' requires a QR-IBAN");
     if (!/^\d{27}$/.test(referenceLine) || qrReferenceCheckDigit(referenceLine.slice(0, 26)) !== referenceLine[26]) {
       throw new FormatError('Swiss QR-bill: invalid QRR reference check digit');
     }
   } else if (referenceType === 'SCOR') {
+    if (isQr) throw new FormatError("Swiss QR-bill: referenceType 'SCOR' cannot be used with a QR-IBAN");
     if (!/^RF\d{2}[A-Z0-9]{1,21}$/.test(referenceLine) || mod97(referenceLine.slice(4) + referenceLine.slice(0, 4)) !== 1) {
       throw new FormatError('Swiss QR-bill: invalid SCOR reference');
     }
   } else if (referenceType === 'NON') {
+    if (isQr) throw new FormatError("Swiss QR-bill: referenceType 'NON' cannot be used with a QR-IBAN");
     if (referenceLine !== '') throw new FormatError("Swiss QR-bill: reference must be empty for referenceType 'NON'");
   } else {
     throw new FormatError("Swiss QR-bill: referenceType must be 'QRR', 'SCOR' or 'NON'");
