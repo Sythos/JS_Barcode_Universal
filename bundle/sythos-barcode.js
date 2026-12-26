@@ -7270,6 +7270,15 @@ function isRequestedEANParent(result, enabled) {
         return true;
     return false;
 }
+/**
+ * ITF-14 is an ITF of exactly fourteen digits with a modulo-10 check digit.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isITF14(text) {
+    return text.length === 14 && ean13CheckDigit(text.slice(0, 13)) === Number(text[13]);
+}
 /** @param {object} result @returns {object} */
 function withoutEANAddon(result) {
     const { addon, ...parent } = result;
@@ -7385,6 +7394,8 @@ function decodeOneD(image, options = {}) {
         }
         if (id === 'code128')
             return enabled.has('gs1128');
+        if (id === 'itf')
+            return enabled.has('itf14');
         if (id === 'gs1databar14')
             return enabled.has('databar') || enabled.has('gs1-databar14');
         return false;
@@ -7487,6 +7498,10 @@ function decodeOneD(image, options = {}) {
                             // Supplements are optional whenever a requested parent exists.
                             result = withoutEANAddon(result);
                         }
+                    }
+                    else if (result.format === 'itf') {
+                        if (!enabled.has('itf') && !(enabled.has('itf14') && isITF14(result.text)))
+                            continue;
                     }
                     else if (result.format === 'gs1128') {
                         if (!enabled.has('gs1128') && !enabled.has('code128'))
@@ -22377,11 +22392,10 @@ function decodeMaxiCode(matrix, options = {}) {
                 const secondaryWords = codewords.slice(20, 20 + secondaryLength + (mode === 5 ? 56 : 40));
                 const secondary = correctSecondary(secondaryWords, secondaryLength);
                 // Modes 4 and 5 place the first nine secondary codewords in the
-                // primary message (after the mode indicator).  Padding in that
-                // prefix must be removed before joining the corrected secondary part.
+                // primary message (after the mode indicator).  The two parts are one
+                // stream: codeword 33 is padding or a shift target, so only the text
+                // decoder can tell them apart.
                 const primaryPayload = (mode === 4 || mode === 5) ? primary.slice(1) : [];
-                while (primaryPayload.length && primaryPayload[primaryPayload.length - 1] === 33)
-                    primaryPayload.pop();
                 const payload = decodeMaxiCodeText(primaryPayload.concat(secondary.data));
                 const result = {
                     format: 'maxicode',
