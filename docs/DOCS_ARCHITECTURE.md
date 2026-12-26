@@ -47,7 +47,7 @@ The following map is the source-of-truth contract for all future pages.
 | Topic | Primary source | Supporting sources | Documentation rule |
 | --- | --- | --- | --- |
 | Package name, version, Node engine and publish surface | `package.json` | `package-lock.json`, release workflow | Never invent a version or an export. |
-| Public API signatures and types | `src/index.d.ts`, `src/ts/index.d.ts` | `src/ts/*/index.d.ts`, `package.json.exports` | Type declarations win over prose when they disagree. |
+| Public API signatures and types | `src/index.d.ts` | `src/ts/*/index.d.ts`, `package.json.exports` | Type declarations win over prose when they disagree. |
 | Runtime JavaScript entry points | `src/index.js`, `src/js/` | `tools/compile-typescript.mjs` | Describe generated JavaScript as an artefact, not as a second API. |
 | Format registry and read/write capability | `listFormats()` in `src/index.js` | format modules in `src/ts/*`, README, PLAN | Derive the matrix from `canWrite` and `canRead`; do not hand-count it. |
 | Format semantics and edge cases | `src/ts/*` format modules | `README.md`, `PLAN.md`, `NOTICE.md`, `licenses/*` | Explain observable behavior and link provenance where relevant. |
