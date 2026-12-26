@@ -63,6 +63,8 @@ const DATA_ELEMENT_SEPARATOR = '\n'; // LF, ASCII 0x0A
 const RECORD_SEPARATOR = '\x1e'; // RS, ASCII 0x1E
 const SEGMENT_TERMINATOR = '\r'; // CR, ASCII 0x0D
 const COMPLIANCE_INDICATOR = '@';
+// The separators are control characters. A value must not contain a control character.
+const CONTROL_CHARACTER = /[\x00-\x1f\x7f]/;
 // '@' + LF + RS + CR + "ANSI " + iin(6) + aamvaVersion(2) + jurisdictionVersion(2) + numberOfEntries(2)
 const HEADER_LENGTH = 21;
 // Subfile type(2) + offset(4) + length(4).
@@ -109,9 +111,8 @@ function buildSubfileElements(fields) {
     return elements
         .filter((entry) => entry[1] !== undefined)
         .map(([id, value]) => {
-        // LF and CR delimit elements and subfiles.
-        if (/[\n\r]/.test(value))
-            throw new EncodeError(`AAMVA: element ${id} must not contain LF or CR`);
+        if (CONTROL_CHARACTER.test(value))
+            throw new EncodeError(`AAMVA: element ${id} must not contain control characters`);
         return id + value;
     })
         .join(DATA_ELEMENT_SEPARATOR) + DATA_ELEMENT_SEPARATOR;
@@ -197,6 +198,8 @@ function readSubfiles(text, count) {
  * Parses an AAMVA DL/ID payload of version 02 to 10 back into structured
  * fields. The parser validates the header and all subfiles. It returns the
  * fields of the "DL"/"ID" subfile only, not of jurisdiction-specific subfiles.
+ * In that subfile, it rejects control characters inside a value, duplicate
+ * elements and empty mandatory elements.
  */
 export function parseAAMVA(text) {
     if (text[0] !== COMPLIANCE_INDICATOR
@@ -215,14 +218,21 @@ export function parseAAMVA(text) {
     const { documentType, body: subfileBody } = readSubfiles(text, count);
     const elements = {};
     for (const line of subfileBody.slice(2, -1).split(DATA_ELEMENT_SEPARATOR)) {
+        if (CONTROL_CHARACTER.test(line))
+            throw new FormatError('AAMVA: control character in a data element');
         if (line.length < 3)
             continue;
-        elements[line.slice(0, 3)] = line.slice(3);
+        const id = line.slice(0, 3);
+        if (elements[id] !== undefined)
+            throw new FormatError(`AAMVA: duplicate element ${id}`);
+        elements[id] = line.slice(3);
     }
     const get = (id, name) => {
         const value = elements[id];
         if (value === undefined)
             throw new FormatError(`AAMVA: missing mandatory element ${id} (${name})`);
+        if (value === '')
+            throw new FormatError(`AAMVA: empty mandatory element ${id} (${name})`);
         return value;
     };
     return {
