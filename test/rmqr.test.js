@@ -176,6 +176,13 @@ test('rMQR ECI 26 writes UTF-8 bytes', () => {
   }
 });
 
+test('rMQR ECI 26 keeps a leading U+FEFF', () => {
+  const text = '\uFEFFABC';
+  const result = decodeRMQR(encodeRMQR(text, { mode: 'byte' }));
+  assert.equal(result.text, text);
+  assert.deepEqual([...result.bytes], [...new TextEncoder().encode(text)]);
+});
+
 test('rMQR auto charset matches the default selection', () => {
   for (const text of ['\u00e9', '\u20ac', 'Hello']) {
     const result = decodeRMQR(encodeRMQR(text, { mode: 'byte', charset: 'auto' }));

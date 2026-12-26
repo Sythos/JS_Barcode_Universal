@@ -275,7 +275,7 @@ function correctAndUnstuff(raw, layers, dataCodewords) {
  * @param {Uint8Array} bytes
  */
 function bytesToText(bytes) {
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch {
     let s = '';
     for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);

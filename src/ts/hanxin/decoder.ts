@@ -157,7 +157,7 @@ function utf8Bytes(text: string): Uint8Array {
 
 function decodeByteText(bytes: Uint8Array): string {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     // A byte-mode symbol is allowed to carry arbitrary octets.  Preserve
     // every octet losslessly when it is not valid UTF-8.

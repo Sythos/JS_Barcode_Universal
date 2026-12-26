@@ -122,7 +122,7 @@ function utf8Bytes(text) {
 }
 function decodeByteText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         // A byte-mode symbol is allowed to carry arbitrary octets.  Preserve
