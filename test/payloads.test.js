@@ -261,6 +261,37 @@ test('Swiss QR-bill: NON and SCOR reject a QR-IBAN', () => {
   assert.throws(() => buildSwissQR({ ...base, referenceType: 'SCOR', reference: 'RF18539007547034' }), EncodeError);
 });
 
+const INVALID_SCOR_REFERENCES = [
+  'RF19539007547034', // wrong MOD-97 check digits
+  'HELLO',
+  'XX18539007547034',
+  'RF18',
+  'rf18539007547034',
+  'RF18 5390 0754 7034',
+  `RF92${'1'.repeat(22)}`, // too long
+];
+
+test('Swiss QR-bill: a valid SCOR reference builds and parses with the same value', () => {
+  const fields = {
+    iban: 'CH9300762011623852957',
+    creditor: { name: 'X', postalCode: '1', city: 'Y', country: 'CH' },
+    currency: 'CHF',
+    referenceType: 'SCOR',
+    reference: 'RF18539007547034',
+  };
+  assert.deepEqual(parseSwissQR(buildSwissQR(fields)), fields);
+});
+
+test('Swiss QR-bill: builder and parser reject the same invalid SCOR references', () => {
+  const base = { iban: 'CH9300762011623852957', creditor: { name: 'X', postalCode: '1', city: 'Y', country: 'CH' }, referenceType: 'SCOR' };
+  const lines = buildSwissQR({ ...base, reference: 'RF18539007547034' }).split('\r\n');
+  for (const reference of INVALID_SCOR_REFERENCES) {
+    assert.throws(() => buildSwissQR({ ...base, reference }), EncodeError, reference);
+    lines[28] = reference;
+    assert.throws(() => parseSwissQR(lines.join('\r\n')), FormatError, reference);
+  }
+});
+
 test('Swiss QR-bill: parseSwissQR reverses buildSwissQR, decodeSwissQR round-trips', () => {
   const fields = {
     iban: 'CH9300762011623852957',
