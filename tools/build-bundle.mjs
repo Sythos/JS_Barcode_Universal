@@ -32,7 +32,8 @@
  * Builds the browser bundles (`bundle/sythos-barcode.js`, an IIFE, and
  * `bundle/sythos-barcode.esm.js`, an ES module) from the compiled
  * `src/index.js` entry point and everything it transitively imports under
- * `src/js/`.
+ * `src/js/`. It also builds `bundle/sythos-barcode.iife-wrapper.js`, an ES
+ * module that loads the IIFE and exports the members of its global.
  *
  * Both bundles use a tiny hand-rolled module registry (`__modules`,
  * `__require`) rather than a real module system: each source file's ESM
@@ -262,6 +263,23 @@ ${names.map((n) => `  ${n}`).join(',\n')}
 `;
 }
 
+/**
+ * The ES module behind the `./bundle/iife` export. It runs the script, which
+ * sets `globalThis.SythosBarcode`, and exports the members of that global.
+ * package.json lists this file and the script in `sideEffects`.
+ */
+function buildIifeWrapper(exportedNames) {
+  const names = [...exportedNames].sort();
+  return `${bundleHeader()}import './sythos-barcode.js';
+
+const __entry = globalThis.SythosBarcode;
+export default __entry;
+export const {
+${names.map((n) => `  ${n}`).join(',\n')}
+} = __entry;
+`;
+}
+
 const { registrySource, moduleCount } = buildModuleRegistry();
 
 fs.mkdirSync(BUNDLE_DIR, { recursive: true });
@@ -280,5 +298,6 @@ const entry = evaluate();
 const exportedNames = Object.keys(entry);
 
 fs.writeFileSync(path.join(BUNDLE_DIR, 'sythos-barcode.esm.js'), buildEsm(registrySource, exportedNames));
+fs.writeFileSync(path.join(BUNDLE_DIR, 'sythos-barcode.iife-wrapper.js'), buildIifeWrapper(exportedNames));
 
 console.log(`Bundle built: ${moduleCount} modules, ${exportedNames.length} exports, version ${VERSION}`);
