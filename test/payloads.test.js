@@ -831,3 +831,25 @@ test('AAMVA: parseAAMVA validates every subfile of a multi-subfile payload', () 
     assert.throws(() => parseAAMVA(payload), FormatError, name);
   }
 });
+
+test('AAMVA: rejects separators, control characters, duplicate elements and empty mandatory elements', () => {
+  for (const separator of ['\n', '\r', '\x1e', '\x00', '\x7f']) {
+    const value = `ROMA${separator}DAQOTHER`;
+    assert.throws(() => buildAAMVA({ ...AAMVA_BASE, city: value }), EncodeError);
+    assert.throws(() => buildAAMVA({ ...AAMVA_BASE, suffix: value }), EncodeError);
+    assert.throws(() => buildAAMVA({ ...AAMVA_BASE, aamvaVersion: `1${separator}` }), EncodeError);
+  }
+
+  // Rebuilds the subfile length after a change to the subfile body.
+  const text = buildAAMVA(AAMVA_BASE);
+  const parseBody = (from, to) => {
+    const body = text.slice(31).replace(from, to);
+    return parseAAMVA(text.slice(0, 27) + String(body.length).padStart(4, '0') + body);
+  };
+  for (const separator of ['\r', '\x1e']) {
+    assert.throws(() => parseBody('DAIROMA', `DAIRO${separator}MA`), FormatError);
+  }
+  assert.throws(() => parseBody('DAIROMA\n', 'DAIROMA\nDAQOTHER\n'), { name: 'FormatError', message: /duplicate element DAQ/ });
+  assert.throws(() => parseBody('DAIROMA\n', 'DAIROMA\nDAIROMA\n'), { name: 'FormatError', message: /duplicate element DAI/ });
+  assert.throws(() => parseBody('DCSROSSI', 'DCS'), { name: 'FormatError', message: /empty mandatory element DCS/ });
+});

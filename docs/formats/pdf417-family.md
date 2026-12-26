@@ -142,6 +142,18 @@ examines the header and each subfile descriptor. It rejects a payload if:
 The parser accepts more than one subfile. It returns the fields of the `DL` or
 `ID` subfile only.
 
+The two functions also apply these rules to keep the data unambiguous:
+
+- A value must contain ASCII characters only.
+- A value must not contain a control character (codes 0 to 31, and 127).
+  This rule includes the LF, RS and CR separators.
+- `parseAAMVA` rejects an element ID that occurs more than one time in the `DL`
+  or `ID` subfile.
+- A mandatory element must not be empty.
+
+`buildAAMVA` throws `EncodeError` and `parseAAMVA` throws `FormatError` when
+the data does not obey a rule.
+
 This is a structured-data builder — the same kind of tool a real issuing
 authority's own card-personalization system, or a business testing its
 own age-verification/barcode scanner against the standard, needs. It
