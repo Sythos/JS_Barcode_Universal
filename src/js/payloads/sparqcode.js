@@ -35,7 +35,7 @@
  * text* (URLs, phone numbers, SMS, geographic coordinates, WiFi
  * configuration, business cards, and similar), all of which are
  * themselves already-public, non-proprietary conventions (URI schemes,
- * RFC 5870, the widely-deployed `WIFI:` format, RFC 6350 vCard) -- not a
+ * RFC 5870, the widely-deployed `WIFI:` format, RFC 2426 vCard) -- not a
  * bit-level format MSKYNET invented. This module builds each of those
  * payload strings and encodes it as an ordinary QR code.
  *
