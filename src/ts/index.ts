@@ -290,6 +290,12 @@ const hanXinCanDecode = typeof hanxin.detectAndDecodeHanXin === 'function';
 const gs1CompositeCanEncode = typeof composite.encodeGS1Composite === 'function';
 const gs1CompositeCanDecode = typeof composite.detectAndDecodeGS1Composite === 'function';
 
+// Only own properties of the registry are format names. An inherited name,
+// such as "constructor", is an unknown format.
+function isOneDFormat(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ONED_FORMATS, name);
+}
+
 /**
  * Every format this build supports.
  *
@@ -520,7 +526,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
     if (format === 'dotcode' || format === 'dot-code') {
       return dotcode.encodeDotCode(value as DotCodeInput, options as OtherEncodeOptions);
     }
-    const entry = ONED_FORMATS[format];
+    const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
     if (entry) return entry.encode(value, options);
     throw new EncodeError('This barcode format requires a text payload');
   }
@@ -638,7 +644,7 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
     return encodeIMB(value);
   }
 
-  const entry = ONED_FORMATS[format];
+  const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
   if (!entry) {
     const known = [...Object.keys(ONED_FORMATS), 'telepennumeric', 'telepen-numeric',
       'code32', 'italian-pharmacode', 'pzn', 'pzn7', 'pzn8',
@@ -753,7 +759,7 @@ export function decode(image, options: DecodeOptions = {}) {
     'usps-postnet', 'usps-planet', 'royalmail', 'royal-mail',
     'australia-post', 'australiapost', 'japan-post', 'onecode', 'usps-onecode',
   ]);
-  const wantOneD = !want || [...want].some((f) => f in ONED_FORMATS || oneDAliases.has(f));
+  const wantOneD = !want || [...want].some((f) => isOneDFormat(f) || oneDAliases.has(f));
   const wantTwoD = wantQR || wantDataMatrix || wantAztec || wantAztecRune || wantPDF417
     || wantCompactPDF417 || wantMicroPDF417 || wantMicroQR || wantRMQR || wantFrameQR || wantMaxiCode
     || wantCodablockF || wantCode16K || wantDotCode || wantHanXin || wantGS1Composite
@@ -1031,7 +1037,7 @@ export function decode(image, options: DecodeOptions = {}) {
 
     if (wantOneD) {
       const oneDFormats = want
-        ? [...want].filter((f) => f in ONED_FORMATS || oneDAliases.has(f))
+        ? [...want].filter((f) => isOneDFormat(f) || oneDAliases.has(f))
         : null;
       // A linear symbol rotated away from the horizontal has no usable
       // horizontal scanline. The strict camera profile adds normalized
