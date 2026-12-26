@@ -30,6 +30,34 @@ function pinnedVersion(requirements, name) {
   return requirements.match(new RegExp(`^${name}==([^\\s\\\\;#]+)`, 'mu'))?.[1];
 }
 
+function readHtmlTable(html) {
+  const start = html.indexOf('id="ci-toolchain-baseline"');
+  if (start === -1) return new Map();
+  const section = html.slice(start).split(/<h2[\s>]/u, 1)[0];
+  const rows = [...section.matchAll(/<tr>([\s\S]*?)<\/tr>/gu)]
+    .map((row) => [...row[1].matchAll(/<td>([\s\S]*?)<\/td>/gu)].map((cell) => cell[1].trim()))
+    .filter((cells) => cells.length > 1);
+  return new Map(rows.map((cells) => [cells[0], cells[1]]));
+}
+
+/**
+ * Compare the toolchain table of the built HTML page with its Markdown source.
+ *
+ * @param {object} sources
+ * @param {string} sources.page Markdown of docs/release-verification.md.
+ * @param {string} sources.html HTML of the built release verification page.
+ * @returns {string[]} One message for each difference.
+ */
+export function findPublishedDrift({ page, html }) {
+  const table = readTable(page);
+  if (table.size === 0) return ['the source page has no toolchain table'];
+  const published = readHtmlTable(html);
+  return [...table]
+    .filter(([component, baseline]) => published.get(component) !== baseline)
+    .map(([component, baseline]) =>
+      `published page shows ${component} ${published.get(component) ?? 'no version'}, but the source shows ${baseline}`);
+}
+
 /**
  * Compare the toolchain table of the release verification page with its sources.
  *

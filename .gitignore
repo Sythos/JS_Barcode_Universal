@@ -153,6 +153,7 @@ tools/*
 !tools/check-docs.mjs
 !tools/toolchain-baseline.mjs
 !tools/toolchain-baseline.test.mjs
+!tools/check-published-page.mjs
 !tools/build-bundle.mjs
 !tools/sync-wiki.mjs
 !tools/type-consumers/
