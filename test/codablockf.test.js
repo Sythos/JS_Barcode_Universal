@@ -59,3 +59,83 @@ test('Codablock-F is exposed by the registry and top-level dispatcher', () => {
   const matrix = encode('TOP LEVEL CODEBLOCK', { format: 'codablock-f', rows: 2, columns: 12 });
   assert.equal(decodeCodablockF(matrix).text, 'TOP LEVEL CODEBLOCK');
 });
+
+/** Return the pixel lines of a matrix, so that a test can change the layout. */
+function toLines(matrix) {
+  return Array.from({ length: matrix.height }, (_, y) =>
+    Array.from({ length: matrix.width }, (_, x) => matrix.get(x, y)));
+}
+
+function fromLines(lines) {
+  const matrix = new BitMatrix(lines[0].length, lines.length);
+  lines.forEach((line, y) => line.forEach((dark, x) => { if (dark) matrix.set(x, y); }));
+  return matrix;
+}
+
+function lightLines(width, count) {
+  return Array.from({ length: count }, () => new Array(width).fill(false));
+}
+
+const LAYOUT_TEXT = 'ROW GEOMETRY 1234567890 ABCDEF';
+
+/** A four-row symbol without writer metadata, at an integer module scale. */
+function plainSymbol(rowHeight, scale, text = LAYOUT_TEXT) {
+  return encodeCodablockF(text, { rows: 4, columns: 10, rowHeight }).scale(scale);
+}
+
+function assertRejected(lines) {
+  const matrix = fromLines(lines);
+  assert.equal(detectAndDecodeCodablockF(matrix), null);
+  assert.throws(() => decodeCodablockF(matrix), /invalid|checks|framing/i);
+}
+
+test('Codablock-F reads a matrix without writer metadata', () => {
+  for (const rowHeight of [1, 3]) {
+    for (const scale of [1, 2, 3]) {
+      const matrix = plainSymbol(rowHeight, scale).clone();
+      assert.equal(matrix.codablockf, undefined);
+      assert.equal(decodeCodablockF(matrix).text, LAYOUT_TEXT);
+    }
+  }
+});
+
+test('Codablock-F rejects swapped rows and missing bars without metadata', () => {
+  for (const rowHeight of [1, 3]) {
+    for (const scale of [1, 2, 3]) {
+      const lines = toLines(plainSymbol(rowHeight, scale));
+      const height = rowHeight * scale;
+      const pitch = (rowHeight + 1) * scale;
+      const rowTop = (row) => scale + row * pitch;
+
+      const swapped = lines.slice();
+      swapped.splice(rowTop(1), height, ...lines.slice(rowTop(2), rowTop(2) + height));
+      swapped.splice(rowTop(2), height, ...lines.slice(rowTop(1), rowTop(1) + height));
+      assertRejected(swapped);
+
+      // The top bar, one inner separator and the bottom bar.
+      for (const top of [0, rowTop(1) + height, lines.length - scale]) {
+        const erased = lines.slice();
+        erased.splice(top, scale, ...lightLines(lines[0].length, scale));
+        assertRejected(erased);
+        assertRejected([...lines.slice(0, top), ...lines.slice(top + scale)]);
+      }
+    }
+  }
+});
+
+test('Codablock-F does not combine rows that do not touch', () => {
+  const lines = toLines(plainSymbol(3, 2));
+  const gap = lightLines(lines[0].length, 20);
+  assertRejected([...lines.slice(0, 18), ...gap, ...lines.slice(18)]);
+
+  // The upper half and the lower half come from two copies of one symbol.
+  assertRejected([...lines.slice(0, 18), ...gap, ...lines.slice(16)]);
+});
+
+test('Codablock-F tolerates small damage on a scaled separator', () => {
+  const matrix = plainSymbol(3, 3).clone();
+  // Damage one of the three pixel lines and a few modules of the other lines.
+  for (let x = 0; x < matrix.width; x++) matrix.unset(x, 12);
+  for (let x = 30; x < 42; x++) matrix.unset(x, 13);
+  assert.equal(decodeCodablockF(matrix).text, LAYOUT_TEXT);
+});
