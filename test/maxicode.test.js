@@ -76,6 +76,26 @@ test('MaxiCode numeric shift returns one byte for each of its nine digits', () =
   assert.deepEqual([...mixed.bytes], [65, 48, 48, 48, 48, 48, 48, 48, 48, 49, 66]);
 });
 
+test('MaxiCode round-trips FS, GS and RS in Code Sets A and B', () => {
+  for (const mode of [2, 3, 4, 5]) {
+    const primary = { ...PRIMARY, postalCode: '123456' };
+    for (const separator of ['\u001C', '\u001D', '\u001E']) {
+      // Uppercase text stays in Code Set A. Lowercase text latches Code Set B.
+      for (const text of [`A${separator}B`, `a${separator}b`]) {
+        const decoded = decodeMaxiCode(encodeMaxiCode(text, { mode, primary }));
+        assert.equal(decoded.text, text);
+        assert.deepEqual([...decoded.bytes], [...Buffer.from(text, 'latin1')]);
+      }
+    }
+  }
+});
+
+test('MaxiCode fails on unsupported characters and unassigned codewords', () => {
+  assert.throws(() => encodeMaxiCode('a\u0100b'), /ISO-8859-1/);
+  assert.throws(() => decodeMaxiCodeText([0]), /not assigned in Code Set A/);
+  assert.throws(() => decodeMaxiCodeText([63, 55]), /not assigned in Code Set B/);
+});
+
 test('MaxiCode keeps shifted codeword 33 at the primary message boundary', () => {
   // U+00DC and U+00FC are a shift followed by codeword 33 (Code Sets C and D).
   // The prefixes of 6 to 9 characters move this pair across codewords 8 to 10.
