@@ -7269,6 +7269,15 @@ function isRequestedEANParent(result, enabled) {
         return true;
     return false;
 }
+/**
+ * ITF-14 is an ITF of exactly fourteen digits with a modulo-10 check digit.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isITF14(text) {
+    return text.length === 14 && ean13CheckDigit(text.slice(0, 13)) === Number(text[13]);
+}
 /** @param {object} result @returns {object} */
 function withoutEANAddon(result) {
     const { addon, ...parent } = result;
@@ -7384,6 +7393,8 @@ function decodeOneD(image, options = {}) {
         }
         if (id === 'code128')
             return enabled.has('gs1128');
+        if (id === 'itf')
+            return enabled.has('itf14');
         if (id === 'gs1databar14')
             return enabled.has('databar') || enabled.has('gs1-databar14');
         return false;
@@ -7486,6 +7497,10 @@ function decodeOneD(image, options = {}) {
                             // Supplements are optional whenever a requested parent exists.
                             result = withoutEANAddon(result);
                         }
+                    }
+                    else if (result.format === 'itf') {
+                        if (!enabled.has('itf') && !(enabled.has('itf14') && isITF14(result.text)))
+                            continue;
                     }
                     else if (result.format === 'gs1128') {
                         if (!enabled.has('gs1128') && !enabled.has('code128'))
