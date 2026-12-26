@@ -21820,6 +21820,8 @@ function codeSetBCharacter(value) {
         return 96;
     if (value >= 1 && value <= 26)
         return value + 96;
+    if (value === 28 || value === 29 || value === 30)
+        return value;
     const chars = new Map([
         [32, 123], [34, 125], [35, 126], [36, 127], [37, 59], [38, 60],
         [39, 61], [40, 62], [41, 63], [42, 91], [43, 92], [44, 93],
