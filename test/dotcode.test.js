@@ -112,6 +112,13 @@ test('DotCode writes and reads UTF-8, numeric, GS1 and binary payloads', () => {
   }
 });
 
+test('DotCode keeps a leading U+FEFF in UTF-8 text', () => {
+  const text = '\uFEFFABC';
+  const result = decodeDotCode(encodeDotCode(text, { mask: 0 }), { rotation: 0, inverted: false });
+  assert.equal(result.text, text);
+  assert.deepEqual([...result.bytes], [...new TextEncoder().encode(text)]);
+});
+
 test('DotCode supports explicit data codewords and strict orientation/polarity decoding', () => {
   const fixture = encodeDotCodeCodewords(
     [106, 40, 37, 44, 44, 47, 106, 12, 106, 19],

@@ -1447,7 +1447,7 @@ function encodeUPCE(value) {
  */
 function encodeCode39(value, options = {}) {
     const { checkDigit = false, fullAscii = false, wideRatio = 3 } = options;
-    if (wideRatio < 2 || wideRatio > 3) {
+    if (wideRatio !== 2 && wideRatio !== 3) {
         throw new EncodeError(`Code 39: wide ratio must be 2 or 3, got ${wideRatio}`);
     }
     let text = value;
@@ -4551,7 +4551,8 @@ function classifyBars(image) {
     return { states, unit, bounds: { x: runs[0].start, y: minY, width: runs[runs.length - 1].end - runs[0].start, height: maxY - minY } };
 }
 function canonicalFormat(value) {
-    return POSTAL_ALIASES[String(value).toLowerCase()] ?? null;
+    const name = String(value).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(POSTAL_ALIASES, name) ? POSTAL_ALIASES[name] : null;
 }
 /** Decode a postal raster, returning only structurally complete symbols. */
 function decodePostal(image, options = {}) {
@@ -10915,7 +10916,7 @@ function decodeBytes(bytes, eci, charset) {
         const label = ECI_LABELS[eci];
         if (label) {
             try {
-                return new TextDecoder(label).decode(bytes);
+                return new TextDecoder(label, { ignoreBOM: true }).decode(bytes);
             }
             catch (e) {
                 /* Unsupported label on this platform; fall through. */
@@ -10926,7 +10927,7 @@ function decodeBytes(bytes, eci, charset) {
         if (charset === 'iso-8859-1')
             return latin1(bytes);
         try {
-            return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
         }
         catch (e) {
             if (charset === 'utf-8')
@@ -12677,7 +12678,7 @@ function correctAndUnstuff(raw, layers, dataCodewords) {
  */
 function bytesToText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         let s = '';
@@ -13134,7 +13135,7 @@ function decodeUtf8(bytes, eci) {
     if (eci !== 26)
         throw new FormatError(`PDF417 ECI: unsupported assignment number ${eci}`);
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
     }
     catch {
         throw new FormatError('PDF417 byte: invalid UTF-8 sequence');
@@ -16765,7 +16766,7 @@ function deinterleave(codewords, v, ecc) {
 function decodeBytes(bytes, eci) {
     if (eci === 26) {
         try {
-            return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+            return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes);
         }
         catch { /* Fall through to exact ISO-8859-1. */ }
     }
@@ -22327,7 +22328,9 @@ function decodeMaxiCodeText(words) {
         chars.push(String.fromCharCode(character));
     }
     const text = chars.join('');
-    return { text, bytes: Uint8Array.from(chars.map((character) => character.charCodeAt(0))) };
+    // One entry of `chars` can hold many characters (numeric shift), so the
+    // bytes come from the joined text: one Latin-1 byte for each character.
+    return { text, bytes: Uint8Array.from(text, (character) => character.charCodeAt(0)) };
 }
 /** @param {number[]} primary @param {2|3} mode */
 function decodePrimary(primary, mode) {
@@ -22883,6 +22886,9 @@ const STOP = 106;
 const PAD = 103;
 const MIN_COLUMNS = 4;
 const MAX_COLUMNS = 62;
+const MAX_SEPARATOR_HEIGHT = 16;
+/** Share of the module centres that must be dark on a separator line. */
+const SEPARATOR_DARK_RATIO = 0.9;
 function parseRow(row, start, moduleSize, columns) {
     const count = columns + 4;
     const moduleCount = 11 * count + 13;
@@ -22993,53 +22999,93 @@ function decodeCanonical(matrix, metadata) {
     }
     return decodeRows(parsedRows, rows, columns, 1);
 }
-function assemble(image) {
+function isSeparatorLine(image, band, y) {
+    const modules = 11 * (band.parsed.columns + 4) + 13;
+    const centre = Math.floor((band.moduleSize - 1) / 2);
+    let dark = 0;
+    for (let index = 0; index < modules; index++) {
+        if (image.get(band.x + index * band.moduleSize + centre, y))
+            dark++;
+    }
+    return dark >= modules * SEPARATOR_DARK_RATIO;
+}
+/** Accept a separator between two rows. Allow less than one module of damaged lines. */
+function separates(image, upper, lower) {
+    const slack = Math.floor(upper.moduleSize / 2);
+    const lines = lower.top - upper.bottom - 1;
+    if (lines < 1 || lines > MAX_SEPARATOR_HEIGHT * upper.moduleSize + slack)
+        return false;
+    let dark = 0;
+    for (let y = upper.bottom + 1; y < lower.top; y++) {
+        if (isSeparatorLine(image, upper, y))
+            dark++;
+    }
+    return dark > 0 && lines - dark <= slack;
+}
+/** Find the outer bar above (step -1) or below (step 1) a row. */
+function hasOuterBar(image, band, step) {
+    const edge = step < 0 ? band.top : band.bottom;
+    for (let offset = 1; offset <= Math.floor(band.moduleSize / 2) + 1; offset++) {
+        if (isSeparatorLine(image, band, edge + step * offset))
+            return true;
+    }
+    return false;
+}
+/** Join the scanned lines into physical rows, in top-to-bottom order. */
+function collectBands(image) {
     const minimumModules = 11 * (MIN_COLUMNS + 4) + 13;
     const candidates = scanStackedRows(image, minimumModules, (row, start, moduleSize) => {
         for (let columns = MIN_COLUMNS; columns <= MAX_COLUMNS; columns++) {
             const parsed = parseRow(row, start, moduleSize, columns);
             if (parsed)
-                return { columns, ...parsed };
+                return parsed;
         }
         return null;
     }, 2200);
-    const groups = new Map();
-    for (const candidate of candidates) {
-        const signature = `${candidate.x}:${candidate.moduleSize}`;
-        const group = groups.get(signature) ?? new Map();
-        const current = group.get(candidate.parsed.indicator);
-        // Rows are repeated vertically; keeping one exact candidate per indicator
-        // prevents rowHeight from multiplying the work without losing a symbol.
-        if (!current)
-            group.set(candidate.parsed.indicator, {
-                columns: candidate.parsed.columns,
-                parsed: candidate.parsed,
-                moduleSize: candidate.moduleSize,
-            });
-        groups.set(signature, group);
+    const bands = [];
+    for (const { x, y, moduleSize, parsed } of candidates) {
+        const band = bands.find((entry) => entry.moduleSize === moduleSize &&
+            Math.abs(entry.x - x) <= Math.floor(moduleSize / 2) &&
+            y - entry.bottom <= moduleSize + 1 &&
+            entry.parsed.indicator === parsed.indicator &&
+            entry.parsed.columns === parsed.columns &&
+            entry.parsed.data.every((value, index) => value === parsed.data[index]));
+        if (band)
+            band.bottom = y;
+        else
+            bands.push({ x, moduleSize, parsed, top: y, bottom: y });
     }
-    for (const group of groups.values()) {
-        for (const [rows, first] of group) {
-            if (rows < 2 || rows > 44)
-                continue;
-            const columns = first.parsed.columns;
-            const rowsByNumber = [];
-            let complete = true;
-            for (let row = 1; row < rows; row++) {
-                const found = group.get(row);
-                if (!found || found.columns !== columns) {
-                    complete = false;
-                    break;
-                }
-                rowsByNumber.push(found.parsed);
-            }
-            if (!complete)
-                continue;
-            rowsByNumber.unshift(first.parsed);
-            const decoded = decodeRows(rowsByNumber, rows, columns, first.moduleSize);
-            if (decoded)
-                return decoded;
+    return bands;
+}
+/**
+ * Read a symbol from the raster only. The rows must be in order, have the same
+ * geometry and touch each other through separator bars.
+ */
+function assemble(image) {
+    const bands = collectBands(image);
+    for (const first of bands) {
+        const { indicator: rows } = first.parsed;
+        const { moduleSize } = first;
+        if (rows < 2 || !hasOuterBar(image, first, -1))
+            continue;
+        const chain = [first];
+        for (let row = 1; row < rows; row++) {
+            const upper = chain[chain.length - 1];
+            const lower = bands.find((entry) => entry.parsed.indicator === row &&
+                entry.parsed.columns === first.parsed.columns &&
+                entry.moduleSize === moduleSize &&
+                Math.abs(entry.x - upper.x) <= Math.floor(moduleSize / 2) &&
+                Math.abs((entry.bottom - entry.top) - (first.bottom - first.top)) <= moduleSize &&
+                separates(image, upper, entry));
+            if (!lower)
+                break;
+            chain.push(lower);
         }
+        if (chain.length !== rows || !hasOuterBar(image, chain[rows - 1], 1))
+            continue;
+        const decoded = decodeRows(chain.map((band) => band.parsed), rows, first.parsed.columns, moduleSize);
+        if (decoded)
+            return decoded;
     }
     return null;
 }
@@ -24910,7 +24956,7 @@ function decodePayload(data) {
     let text = '';
     let encoding = 'latin1';
     try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes));
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes));
         encoding = 'utf8';
     }
     catch {
@@ -25953,7 +25999,7 @@ function utf8Bytes(text) {
 }
 function decodeByteText(bytes) {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     }
     catch {
         // A byte-mode symbol is allowed to carry arbitrary octets.  Preserve
@@ -28369,6 +28415,11 @@ const hanXinCanEncode = typeof hanxin.encodeHanXin === 'function';
 const hanXinCanDecode = typeof hanxin.detectAndDecodeHanXin === 'function';
 const gs1CompositeCanEncode = typeof composite.encodeGS1Composite === 'function';
 const gs1CompositeCanDecode = typeof composite.detectAndDecodeGS1Composite === 'function';
+// Only own properties of the registry are format names. An inherited name,
+// such as "constructor", is an unknown format.
+function isOneDFormat(name) {
+    return Object.prototype.hasOwnProperty.call(ONED_FORMATS, name);
+}
 /**
  * Every format this build supports.
  *
@@ -28595,7 +28646,7 @@ function encode(text, options = {}) {
         if (format === 'dotcode' || format === 'dot-code') {
             return dotcode.encodeDotCode(value, options);
         }
-        const entry = ONED_FORMATS[format];
+        const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
         if (entry)
             return entry.encode(value, options);
         throw new EncodeError('This barcode format requires a text payload');
@@ -28711,7 +28762,7 @@ function encode(text, options = {}) {
     if (format === 'imb' || format === 'onecode' || format === 'usps-onecode') {
         return encodeIMB(value);
     }
-    const entry = ONED_FORMATS[format];
+    const entry = isOneDFormat(format) ? ONED_FORMATS[format] : undefined;
     if (!entry) {
         const known = [...Object.keys(ONED_FORMATS), 'telepennumeric', 'telepen-numeric',
             'code32', 'italian-pharmacode', 'pzn', 'pzn7', 'pzn8',
@@ -28824,7 +28875,7 @@ function decode(image, options = {}) {
         'usps-postnet', 'usps-planet', 'royalmail', 'royal-mail',
         'australia-post', 'australiapost', 'japan-post', 'onecode', 'usps-onecode',
     ]);
-    const wantOneD = !want || [...want].some((f) => f in ONED_FORMATS || oneDAliases.has(f));
+    const wantOneD = !want || [...want].some((f) => isOneDFormat(f) || oneDAliases.has(f));
     const wantTwoD = wantQR || wantDataMatrix || wantAztec || wantAztecRune || wantPDF417
         || wantCompactPDF417 || wantMicroPDF417 || wantMicroQR || wantRMQR || wantFrameQR || wantMaxiCode
         || wantCodablockF || wantCode16K || wantDotCode || wantHanXin || wantGS1Composite
@@ -29129,7 +29180,7 @@ function decode(image, options = {}) {
         }
         if (wantOneD) {
             const oneDFormats = want
-                ? [...want].filter((f) => f in ONED_FORMATS || oneDAliases.has(f))
+                ? [...want].filter((f) => isOneDFormat(f) || oneDAliases.has(f))
                 : null;
             // A linear symbol rotated away from the horizontal has no usable
             // horizontal scanline. The strict camera profile adds normalized

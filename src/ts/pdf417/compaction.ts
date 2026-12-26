@@ -141,7 +141,7 @@ function assertCodeword(codeword) {
 function decodeUtf8(bytes: readonly number[], eci: number) {
   if (eci === 3) return Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
   if (eci !== 26) throw new FormatError(`PDF417 ECI: unsupported assignment number ${eci}`);
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes)); }
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes)); }
   catch { throw new FormatError('PDF417 byte: invalid UTF-8 sequence'); }
 }
 

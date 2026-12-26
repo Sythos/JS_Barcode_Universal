@@ -28,8 +28,7 @@
  *
  * Original work. No code from any other barcode implementation.
  */
-import * as api from '../../index.js';
-
 export * from '../../index.js';
-declare const bundle: typeof api;
+/** The default export holds the same members as the named exports. */
+declare const bundle: typeof import('../../index.js');
 export default bundle;

@@ -76,6 +76,13 @@ test('Han Xin encodes and strictly decodes numeric, text and byte modes', () => 
   assert.deepEqual([...arbitraryResult.bytes], [...arbitrary]);
 });
 
+test('Han Xin byte mode keeps a leading U+FEFF in UTF-8 text', () => {
+  const text = '\uFEFFABC';
+  const result = decodeHanXin(encodeHanXin(text, { mode: 'byte', version: 2, ecc: 'L1', mask: 0 }));
+  assert.equal(result.text, text);
+  assert.deepEqual([...result.bytes], [...new TextEncoder().encode(text)]);
+});
+
 test('Han Xin round-trips every compact version and error-correction level', () => {
   for (const version of HANXIN_VERSIONS) {
     for (const [index, ecc] of HANXIN_ECC_LEVELS.entries()) {

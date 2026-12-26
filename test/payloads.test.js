@@ -194,6 +194,57 @@ test('SPARQCode: parseSPARQCodePayload reverses each convention, decodeSPARQCode
   assert.deepEqual(decodeSPARQCode(matrix), { type: 'phone', fields: { number: '+123' } });
 });
 
+const calendarTimes = { start: new Date('2026-01-01T10:00:00Z'), end: new Date('2026-01-01T11:00:00Z') };
+
+test('SPARQCode: calendar text uses RFC 5545 escapes', () => {
+  const payload = buildSPARQCodePayload('icalendar', {
+    ...calendarTimes, summary: 'a\\b;c,d', location: 'e\r\nf\rg\nh', description: 'i\nDTSTART:19990101T000000Z',
+  });
+  assert.deepEqual(payload.split('\r\n').slice(3, 8), [
+    'SUMMARY:a\\\\b\\;c\\,d',
+    'DTSTART:20260101T100000Z',
+    'DTEND:20260101T110000Z',
+    'LOCATION:e\\nf\\ng\\nh',
+    'DESCRIPTION:i\\nDTSTART:19990101T000000Z',
+  ]);
+});
+
+test('SPARQCode: calendar text round-trips, with each line break read as LF', () => {
+  for (const [input, expected = input] of [
+    ['a\nb'], ['a\r\nb', 'a\nb'], ['a\rb', 'a\nb'], ['C:\\new\\;,'], ['\\n'], ['end\\'],
+    ['x;y,z'], ['tab\there'], ['Caff\u00e8 \u{1F600}'], ['a\nDTSTART:19990101T000000Z'],
+  ]) {
+    const fields = { ...calendarTimes, summary: input, location: input, description: input };
+    const parsed = { ...calendarTimes, summary: expected, location: expected, description: expected };
+    assert.deepEqual(
+      parseSPARQCodePayload(buildSPARQCodePayload('icalendar', fields)),
+      { type: 'icalendar', fields: parsed },
+    );
+    assert.deepEqual(decodeSPARQCode(encodeSPARQCode('icalendar', fields)), { type: 'icalendar', fields: parsed });
+  }
+});
+
+test('SPARQCode: calendar text rejects characters that iCalendar TEXT cannot hold', () => {
+  for (const bad of ['a\u0000b', 'a\u000bb', 'a\u001fb', 'a\u007fb', 'a\ud800b', 'a\udc00']) {
+    for (const key of ['summary', 'location', 'description']) {
+      assert.throws(
+        () => encodeSPARQCode('icalendar', { ...calendarTimes, summary: 'ok', [key]: bad }),
+        { name: 'EncodeError' },
+      );
+    }
+  }
+});
+
+test('SPARQCode: existing calendar payloads still parse', () => {
+  const payload = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:Lunch, then talk; room C:\\temp',
+    'DTSTART:20260101T100000Z', 'DTEND:20260101T110000Z', 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+  assert.deepEqual(parseSPARQCodePayload(payload), {
+    type: 'icalendar', fields: { summary: 'Lunch, then talk; room C:\\temp', ...calendarTimes },
+  });
+});
+
 test('Swiss QR-bill: Annex B check digit matches the specification\'s own worked example', () => {
   assert.equal(qrReferenceCheckDigit('21000000000313947143000901'), '7');
 });
@@ -422,6 +473,51 @@ test('SEPA QR: parser rejects malformed payloads', () => {
   for (const lines of bad) assert.throws(() => parseSEPAQR(lines.join('\n')), FormatError, lines.join('|'));
 });
 
+// Field name, payload line and maximum length of every limited line field.
+const SEPA_LIMITS = [
+  ['bic', 4, 11],
+  ['name', 5, 70],
+  ['iban', 6, 34],
+  ['purpose', 8, 4],
+  ['structuredReference', 9, 35],
+  ['unstructuredReference', 10, 140],
+  ['beneficiaryInfo', 11, 70],
+];
+
+function sepaPayload(line, value) {
+  const lines = ['BCD', '002', '1', 'SCT', '', 'Name', 'DE89370400440532013000', '', '', '', '', ''];
+  lines[line] = value;
+  return lines.join('\n');
+}
+
+test('SEPA QR: builder and parser accept every field at its length limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max);
+    assert.equal(parseSEPAQR(sepaPayload(line, value))[key], value, key);
+    assert.equal(parseSEPAQR(buildSEPAQR({ ...SEPA_BASE, [key]: value }))[key], value, key);
+  }
+});
+
+test('SEPA QR: builder and parser reject every field one character over its limit', () => {
+  for (const [key, line, max] of SEPA_LIMITS) {
+    const value = 'A'.repeat(max + 1);
+    assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    assert.throws(() => buildSEPAQR({ ...SEPA_BASE, [key]: value }), EncodeError, key);
+  }
+});
+
+test('SEPA QR: parser rejects control characters in every limited field', () => {
+  for (const [key, line] of SEPA_LIMITS) {
+    for (const value of ['a\rb', 'a\u0000b', 'a\tb', 'a\u007Fb']) {
+      assert.throws(() => parseSEPAQR(sepaPayload(line, value)), FormatError, key);
+    }
+  }
+});
+
+test('SEPA QR: builder rejects a version that the parser rejects', () => {
+  assert.throws(() => buildSEPAQR({ ...SEPA_BASE, version: '003' }), EncodeError);
+});
+
 test('Swiss QR-bill: amounts reject NaN and Infinity and use two decimals', () => {
   for (const amount of [NaN, Infinity, -Infinity, 0, 1e12]) {
     assert.throws(() => buildSwissQR({ ...SWISS_BASE, amount }), EncodeError);
@@ -467,6 +563,42 @@ test('Swiss QR-bill: parser rejects bad checksums and malformed fields', () => {
   non[28] = 'stray';
   assert.throws(() => parseSwissQR(non.join('\r\n')), FormatError);
 });
+
+const SWISS_QR_IBAN = 'CH4431999123000889012';
+const SWISS_STANDARD_IBAN = SWISS_BASE.iban;
+const SWISS_REFERENCES = {
+  QRR: { input: '21000000000313947143000901', line: '210000000003139471430009017' },
+  SCOR: { input: 'RF18539007547034', line: 'RF18539007547034' },
+  NON: { input: undefined, line: '' },
+};
+
+for (const [iban, referenceType, allowed] of [
+  [SWISS_QR_IBAN, 'QRR', true],
+  [SWISS_QR_IBAN, 'SCOR', false],
+  [SWISS_QR_IBAN, 'NON', false],
+  [SWISS_STANDARD_IBAN, 'QRR', false],
+  [SWISS_STANDARD_IBAN, 'SCOR', true],
+  [SWISS_STANDARD_IBAN, 'NON', true],
+]) {
+  const kind = iban === SWISS_QR_IBAN ? 'QR-IBAN' : 'standard IBAN';
+  test(`Swiss QR-bill: builder and parser ${allowed ? 'accept' : 'reject'} ${referenceType} with a ${kind}`, () => {
+    const { input, line } = SWISS_REFERENCES[referenceType];
+    const fields = { ...SWISS_BASE, iban, currency: 'CHF', referenceType, ...(input ? { reference: input } : {}) };
+    // The payload for the parser does not come from the builder, which refuses the invalid pairs.
+    const lines = buildSwissQR(SWISS_BASE).split('\r\n');
+    lines[3] = iban;
+    lines[27] = referenceType;
+    lines[28] = line;
+    const text = lines.join('\r\n');
+    if (allowed) {
+      assert.equal(buildSwissQR(fields), text);
+      assert.deepEqual(parseSwissQR(text), fields);
+    } else {
+      assert.throws(() => buildSwissQR(fields), EncodeError);
+      assert.throws(() => parseSwissQR(text), FormatError);
+    }
+  });
+}
 
 test('AAMVA: builds the fixed header, subfile designator and mandatory elements, round-trips through PDF417', () => {
   const fields = {
@@ -552,4 +684,97 @@ test('AAMVA: rejects non-ASCII characters before encoding and keeps the subfile 
   const length = Number(text.slice(27, 31));
   assert.equal(length, new TextEncoder().encode(text.slice(31)).length);
   assert.equal(length, text.length - 31);
+});
+
+const AAMVA_BASE = {
+  iin: '999999', vehicleClass: 'D', restrictions: 'NONE', endorsements: 'NONE',
+  expirationDate: '01012030', lastName: 'ROSSI', firstName: 'MARIO',
+  issueDate: '01012024', dateOfBirth: '01011990', sex: '1', eyeColor: 'BRO', height: '178 cm',
+  street1: 'VIA ROMA 1', city: 'ROMA', state: 'RM', postalCode: '00100',
+  customerId: 'X1234567', documentDiscriminator: 'DOC0001', country: 'USA',
+};
+
+/** Replaces the characters of `text` that start at `start`. */
+function patch(text, start, value) {
+  return text.slice(0, start) + value + text.slice(start + value.length);
+}
+
+/** Builds a payload with a correct designator table for the given [type, body] subfiles. */
+function aamvaPayload(subfiles) {
+  let offset = 21 + subfiles.length * 10;
+  let table = '';
+  for (const [type, body] of subfiles) {
+    table += type + String(offset).padStart(4, '0') + String(body.length).padStart(4, '0');
+    offset += body.length;
+  }
+  const count = String(subfiles.length).padStart(2, '0');
+  return `@\n\x1e\rANSI 9999991000${count}${table}${subfiles.map(([, body]) => body).join('')}`;
+}
+
+test('AAMVA: builds and parses versions 02 to 10 and rejects other header values', () => {
+  for (const aamvaVersion of ['02', '03', '04', '05', '06', '07', '08', '09', '10']) {
+    assert.equal(parseAAMVA(buildAAMVA({ ...AAMVA_BASE, aamvaVersion })).aamvaVersion, aamvaVersion);
+  }
+  assert.equal(parseAAMVA(buildAAMVA({ ...AAMVA_BASE, documentType: 'ID' })).documentType, 'ID');
+  for (const override of [
+    { aamvaVersion: '01' }, { aamvaVersion: '11' }, { aamvaVersion: '100' }, { aamvaVersion: '2' },
+    { jurisdictionVersion: '' }, { jurisdictionVersion: '000' }, { jurisdictionVersion: 'AB' },
+    { documentType: 'XX' }, { documentType: 'DLX' },
+    { street1: 'A'.repeat(10000) }, { city: 'ROMA\r' }, { city: 'ROMA\nDAJXX' },
+  ]) {
+    assert.throws(() => buildAAMVA({ ...AAMVA_BASE, ...override }), EncodeError);
+  }
+});
+
+test('AAMVA: parseAAMVA rejects malformed header and designator fields', () => {
+  const text = buildAAMVA(AAMVA_BASE);
+  const length = text.length - 31;
+  const bad = {
+    iin: patch(text, 9, '99999A'),
+    oldVersion: patch(text, 15, '01'),
+    futureVersion: patch(text, 15, '11'),
+    textVersion: patch(text, 15, 'AB'),
+    jurisdictionVersion: patch(text, 17, 'AB'),
+    noEntries: patch(text, 19, '00'),
+    textEntries: patch(text, 19, 'A1'),
+    tooManyEntries: patch(text, 19, '02'),
+    type: patch(patch(text, 21, 'XX'), 31, 'XX'),
+    hexOffset: patch(text, 23, '0x1F'),
+    wrongOffset: patch(text, 23, '0032'),
+    textLength: patch(text, 27, ' 1e2'),
+    oversized: patch(text, 27, '9999'),
+    longByOne: patch(text, 27, String(length + 1).padStart(4, '0')),
+    shortByOne: patch(text, 27, String(length - 1).padStart(4, '0')),
+    truncated: text.slice(0, -1),
+    truncatedDesignator: text.slice(0, 27),
+    trailingData: `${text}JUNK\r`,
+  };
+  for (const [name, payload] of Object.entries(bad)) {
+    assert.throws(() => parseAAMVA(payload), FormatError, name);
+  }
+});
+
+test('AAMVA: parseAAMVA validates every subfile of a multi-subfile payload', () => {
+  const single = buildAAMVA(AAMVA_BASE);
+  const dl = single.slice(31);
+  const zv = 'ZVZVA01\r';
+
+  const text = aamvaPayload([['DL', dl], ['ZV', zv]]);
+  assert.deepEqual(parseAAMVA(text), parseAAMVA(single));
+  assert.deepEqual(parseAAMVA(aamvaPayload([['ZV', zv], ['DL', dl]])), parseAAMVA(single));
+
+  // The second designator starts at character 31: type, offset at 33, length at 37.
+  const bad = {
+    truncatedLast: text.slice(0, -2),
+    oversizedLast: patch(text, 37, '9999'),
+    secondOffset: patch(text, 33, '0000'),
+    secondType: patch(text, 31, 'XX'),
+    typeMismatch: aamvaPayload([['DL', dl], ['ZV', 'ZZZVA01\r']]),
+    mergedSubfiles: aamvaPayload([['DL', dl + zv]]),
+    twoDocuments: aamvaPayload([['DL', dl], ['DL', dl]]),
+    noDocument: aamvaPayload([['ZV', zv]]),
+  };
+  for (const [name, payload] of Object.entries(bad)) {
+    assert.throws(() => parseAAMVA(payload), FormatError, name);
+  }
 });

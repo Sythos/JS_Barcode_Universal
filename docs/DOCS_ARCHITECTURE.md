@@ -47,7 +47,7 @@ The following map is the source-of-truth contract for all future pages.
 | Topic | Primary source | Supporting sources | Documentation rule |
 | --- | --- | --- | --- |
 | Package name, version, Node engine and publish surface | `package.json` | `package-lock.json`, release workflow | Never invent a version or an export. |
-| Public API signatures and types | `src/index.d.ts`, `src/ts/index.d.ts` | `src/ts/*/index.d.ts`, `package.json.exports` | Type declarations win over prose when they disagree. |
+| Public API signatures and types | `src/index.d.ts` | `src/ts/*/index.d.ts`, `package.json.exports` | Type declarations win over prose when they disagree. |
 | Runtime JavaScript entry points | `src/index.js`, `src/js/` | `tools/compile-typescript.mjs` | Describe generated JavaScript as an artefact, not as a second API. |
 | Format registry and read/write capability | `listFormats()` in `src/index.js` | format modules in `src/ts/*`, README, PLAN | Derive the matrix from `canWrite` and `canRead`; do not hand-count it. |
 | Format semantics and edge cases | `src/ts/*` format modules | `README.md`, `PLAN.md`, `NOTICE.md`, `licenses/*` | Explain observable behavior and link provenance where relevant. |
@@ -267,11 +267,16 @@ decision.
 
 ## Security, legal and provenance boundaries
 
-The security guide must mirror `SECURITY.md`: ordinary reproducible decoder,
-rendering and documentation bugs can use Issues after security impact is ruled
-out; code execution, data exposure, package/CI compromise, host compromise or
-an input-validation trust-boundary bypass must use the private channel, with
-High/Critical reports also sent to `devsec@sythos.net`.
+The security guide must mirror `SECURITY.md`:
+
+- host, runner, package-integrity and infrastructure compromise go to
+  `devsec@sythos.net`;
+- confirmed code execution without host compromise uses a public Issue, without
+  exploit details;
+- other suspected vulnerabilities use the private channel, with High/Critical
+  reports also sent to `devsec@sythos.net`;
+- ordinary reproducible decoder, rendering and documentation bugs use Issues
+  after security impact is ruled out.
 
 The licensing guide must point to `LICENSE`, `NOTICE.md` and the specific files
 under `licenses/`. It must preserve these boundaries:

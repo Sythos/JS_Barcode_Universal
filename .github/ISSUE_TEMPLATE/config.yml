@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability privately
     url: https://github.com/Sythos/JS_Barcode_Universal/security/advisories/new
-    about: Do not post exploit details in a public issue. Use private vulnerability reporting instead.
+    about: Do not post exploit details in a public issue. Read SECURITY.md to select the route.
