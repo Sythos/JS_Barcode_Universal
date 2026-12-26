@@ -89,9 +89,8 @@ export function toCanvas(matrix, canvas, options = {}) {
         return false;
     canvas.width = opts.pixelWidth;
     canvas.height = opts.pixelHeight;
-    // Draw with fillRect rather than putImageData: it respects the canvas's
-    // alpha compositing, so a transparent `light` leaves the page showing
-    // through instead of punching a hole.
+    // Draw with fillRect so that the canvas accepts any CSS colour string. A
+    // module colour replaces the background, as in every other backend.
     const [, , , lightAlpha] = parseColor(opts.light);
     if (lightAlpha > 0) {
         ctx.fillStyle = opts.light;
@@ -112,6 +111,8 @@ export function toCanvas(matrix, canvas, options = {}) {
             let run = 1;
             while (x + run < source.width && source.get(x + run, y))
                 run++;
+            // Clear first: a translucent `dark` must not blend with `light`.
+            ctx.clearRect(x * scale, y * scale, run * scale, scale);
             ctx.fillRect(x * scale, y * scale, run * scale, scale);
             x += run;
         }

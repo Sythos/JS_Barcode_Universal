@@ -39,7 +39,7 @@
  * @module render/svg
  */
 
-import { normalizeOptions } from './options.js';
+import { isOpaqueColor, normalizeOptions } from './options.js';
 
 /**
  * @param {string} value
@@ -64,28 +64,38 @@ export function toSVG(matrix, options = {}) {
   const opts = normalizeOptions(matrix, options);
   const { scale, source, pixelWidth, pixelHeight, rowHeight } = opts;
 
-  let path = '';
-  for (let y = 0; y < source.height; y++) {
-    let x = 0;
-    while (x < source.width) {
-      if (!source.get(x, y)) { x++; continue; }
-      let run = 1;
-      while (x + run < source.width && source.get(x + run, y)) run++;
-      // Relative horizontal-vertical path commands: shorter than rects and
-      // free of the seams that appear between adjacent rects at some zooms.
-      path += `M${x * scale} ${y * rowHeight}h${run * scale}v${rowHeight}h${-run * scale}z`;
-      x += run;
+  // Path data for all modules of one kind, with horizontal runs merged.
+  const runs = (dark) => {
+    let path = '';
+    for (let y = 0; y < source.height; y++) {
+      let x = 0;
+      while (x < source.width) {
+        if (source.get(x, y) !== dark) { x++; continue; }
+        let run = 1;
+        while (x + run < source.width && source.get(x + run, y) === dark) run++;
+        // Relative horizontal-vertical path commands: shorter than rects and
+        // free of the seams that appear between adjacent rects at some zooms.
+        path += `M${x * scale} ${y * rowHeight}h${run * scale}v${rowHeight}h${-run * scale}z`;
+        x += run;
+      }
     }
-  }
+    return path;
+  };
 
-  const bg = opts.light === 'none'
-    ? ''
-    : `<rect width="${pixelWidth}" height="${pixelHeight}" fill="${escapeAttr(opts.light)}"/>`;
+  // A module colour replaces the background, as in every other backend. A
+  // full-size rect would show through a translucent `dark`, so in that case
+  // the background covers the light modules only.
+  let bg = '';
+  if (opts.light !== 'none') {
+    bg = isOpaqueColor(opts.dark)
+      ? `<rect width="${pixelWidth}" height="${pixelHeight}" fill="${escapeAttr(opts.light)}"/>`
+      : `<path d="${runs(false)}" fill="${escapeAttr(opts.light)}"/>`;
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${pixelWidth}" height="${pixelHeight}" ` +
     `viewBox="0 0 ${pixelWidth} ${pixelHeight}" shape-rendering="crispEdges">` +
     bg +
-    `<path d="${path}" fill="${escapeAttr(opts.dark)}"/>` +
+    `<path d="${runs(true)}" fill="${escapeAttr(opts.dark)}"/>` +
     '</svg>';
 }
 

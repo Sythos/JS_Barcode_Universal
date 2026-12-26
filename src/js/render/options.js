@@ -140,6 +140,19 @@ export function parseColor(colour) {
         return [0, 0, 0, 255];
     return rgba.map((c) => Math.min(255, Math.max(0, Math.round(c))));
 }
+/**
+ * Is this colour certainly opaque?
+ *
+ * A colour that `parseColor` does not recognise can still be translucent in a
+ * browser, for example `hsla()`, so it does not count as opaque.
+ *
+ * @param {string} colour
+ * @returns {boolean}
+ */
+export function isOpaqueColor(colour) {
+    const rgba = parseRawColor(colour);
+    return Boolean(rgba) && rgba.every(Number.isFinite) && Math.round(rgba[3]) >= 255;
+}
 function parseRawColor(colour) {
     const value = String(colour).trim().toLowerCase();
     if (value === 'none' || value === 'transparent')

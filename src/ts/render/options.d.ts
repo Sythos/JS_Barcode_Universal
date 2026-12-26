@@ -96,3 +96,13 @@ export declare function normalizeOptions(matrix: BitMatrix, options?: RenderOpti
  * @returns {[number, number, number, number]}
  */
 export declare function parseColor(colour: string): [number, number, number, number];
+/**
+ * Is this colour certainly opaque?
+ *
+ * A colour that `parseColor` does not recognise can still be translucent in a
+ * browser, for example `hsla()`, so it does not count as opaque.
+ *
+ * @param {string} colour
+ * @returns {boolean}
+ */
+export declare function isOpaqueColor(colour: string): boolean;
