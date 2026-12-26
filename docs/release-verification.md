@@ -86,7 +86,7 @@ than floating major ranges:
 | Python | 3.14 | Current stable interpreter for the documentation-only job. |
 | MkDocs | 1.6.1 | Latest stable MkDocs 1.x line supported by the selected Material release. |
 | Material for MkDocs | 9.7.7 | Current stable documentation theme release. |
-| TypeScript | 7.0.2 | Exact development dependency recorded in package.json and package-lock.json. |
+| TypeScript | 7.1.2 | Exact development dependency recorded in package.json and package-lock.json. |
 
 Every GitHub Action is pinned to a full commit SHA. The Pages actions use
 Node.js 24-compatible releases; a warning from an older action runtime should
