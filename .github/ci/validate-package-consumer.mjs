@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { runInNewContext } from 'node:vm';
+import { build } from 'esbuild';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const packageJson = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8'));
@@ -77,11 +79,9 @@ try {
   const specifiers = subpaths.map((key) => (key === '.' ? packageName : `${packageName}/${key.slice(2)}`));
 
   // 3. JavaScript consumer: import the root and every subpath.
-  // The IIFE bundle is a browser script, so it is only checked for existence.
-  const jsSpecifiers = specifiers.filter((specifier) => !specifier.endsWith('/bundle/iife'));
   const jsConsumer = `
 import { createRequire } from 'node:module';
-const specifiers = ${JSON.stringify(jsSpecifiers)};
+const specifiers = ${JSON.stringify(specifiers.filter((specifier) => specifier !== `${packageName}/package.json`))};
 for (const specifier of specifiers) {
   const loaded = await import(specifier);
   if (Object.keys(loaded).length === 0) throw new Error('no exports from ' + specifier);
@@ -104,6 +104,12 @@ const postBar = encodePostBarC10({ postalCode: 'K1S5B6', machineId: '3101' });
 const structured = decode(toImageData(postBar, { scale: 4, quiet: 4 }), { formats: ['postbarc10'] });
 if (structured[0]?.postalCode !== 'K1S5B6' || 'text' in structured[0]) throw new Error('structured decode failed');
 if (typeof encode !== 'function') throw new Error('bundle API missing');
+const iife = await import(${JSON.stringify(`${packageName}/bundle/iife`)});
+if (iife.default !== globalThis.SythosBarcode) throw new Error('the IIFE default export is not the global');
+for (const name of Object.keys(root)) {
+  if (typeof iife[name] !== typeof root[name]) throw new Error('missing IIFE export: ' + name);
+  if (iife[name] !== globalThis.SythosBarcode[name]) throw new Error('IIFE export differs from the global: ' + name);
+}
 const manifest = createRequire(import.meta.url)(${JSON.stringify(`${packageName}/package.json`)});
 if (manifest.name !== ${JSON.stringify(packageName)}) throw new Error('package.json export is wrong');
 `;
@@ -130,7 +136,7 @@ void encode;
 
   // The declarations must list the same value exports as the runtime module.
   // A missing name or an additional name in the object literal is a type error.
-  const exportChecks = [packageName, `${packageName}/bundle`].map((specifier, index) => {
+  const exportChecks = [packageName, `${packageName}/bundle`, `${packageName}/bundle/iife`].map((specifier, index) => {
     const listNames = `console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(specifier)}))));`;
     const names = JSON.parse(run(process.execPath, ['--input-type=module', '-e', listNames], { cwd: consumerRoot }));
     const file = `exports${index}.ts`;
@@ -159,6 +165,14 @@ declare const postBar: PostBarDecodeResult;
 void [results, postalCode, productCode, text, postBar, encodePostBarC10, encodeMaxiCode, bundle.encode];
 `);
 
+  // A page that loads the script with a <script> tag uses the global only.
+  writeFileSync(join(consumerRoot, 'global-consumer.ts'), `/// <reference types="${packageName}/bundle/iife" />
+const matrix = SythosBarcode.encode('global consumer', { format: 'qr' });
+void [matrix, globalThis.SythosBarcode.VERSION];
+// @ts-expect-error the global has no such member
+void SythosBarcode.missingMember;
+`);
+
   run(process.execPath, [
     TSC,
     '--ignoreConfig',
@@ -170,8 +184,33 @@ void [results, postalCode, productCode, text, postBar, encodePostBarC10, encodeM
     '--target', 'es2022',
     'consumer.ts',
     'bundle-consumer.ts',
+    'global-consumer.ts',
     ...exportChecks,
   ], { cwd: consumerRoot });
+
+  // 5. Production browser bundles keep the global setup of the IIFE path.
+  const browserEntries = {
+    'side-effect': `import ${JSON.stringify(`${packageName}/bundle/iife`)};\n`,
+    named: `import { VERSION } from ${JSON.stringify(`${packageName}/bundle/iife`)};\nglobalThis.importedVersion = VERSION;\n`,
+  };
+  for (const [name, source] of Object.entries(browserEntries)) {
+    writeFileSync(join(consumerRoot, `${name}.js`), source);
+    const built = await build({
+      absWorkingDir: consumerRoot,
+      entryPoints: [`${name}.js`],
+      bundle: true,
+      minify: true,
+      treeShaking: true,
+      platform: 'browser',
+      format: 'iife',
+      write: false,
+      logLevel: 'silent',
+    });
+    const page = {};
+    runInNewContext(built.outputFiles[0].text, page);
+    if (page.SythosBarcode?.VERSION !== packageJson.version) fail(`the ${name} browser bundle lost the global`);
+    if (name === 'named' && page.importedVersion !== packageJson.version) fail('the named browser import is missing');
+  }
 
   console.log(`Packed package consumer checks passed: ${packInfo.files.length} files, ${specifiers.length} entry points.`);
 } finally {
