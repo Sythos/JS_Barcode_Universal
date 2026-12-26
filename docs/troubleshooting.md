@@ -163,12 +163,16 @@ before changing the workflow permissions.
 Do not infer provenance from a green job summary. Verify the tag/package match,
 the four release assets, `SHA256SUMS`, the GitHub attestation and npm provenance
 using the [release checklist](release-verification.md). If the issue involves
-package integrity or CI publication, use the private security reporting path.
+package integrity or CI publication, send a private email to `devsec@sythos.net`.
 
 ## Is this a security issue?
 
 Public Issues are appropriate for ordinary reproducible decoder, rendering or
-documentation bugs after security impact is ruled out. Use GitHub Private
-Vulnerability Reporting for code execution, data exposure, CI/package
-compromise, host compromise, denial of service or input-validation bypasses;
-notify `devsec@sythos.net` for High or Critical impact. See [SECURITY.md](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md).
+documentation bugs after security impact is ruled out. They are also appropriate
+for confirmed code execution without host compromise. Do not include exploit
+details.
+
+Send host, runner, package-integrity or infrastructure compromise to
+`devsec@sythos.net`. Use GitHub Private Vulnerability Reporting for other
+suspected vulnerabilities, and also email that address for High or Critical
+impact. See [SECURITY.md](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md).

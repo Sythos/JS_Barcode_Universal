@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible non-security defect in the SDK
+description: Report a reproducible defect in the SDK
 title: "[Bug]: "
 labels:
   - bug
@@ -9,16 +9,17 @@ body:
       value: |
         Thanks for the report. Please keep it focused and reproducible.
 
-        **Do not report suspected security vulnerabilities here.** Use the
+        **Do not put exploit details here.** The
         [security policy](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md)
-        and the private reporting channel instead.
+        gives the route for each impact. A public issue accepts only one security finding:
+        confirmed code execution without host compromise.
   - type: checkboxes
     id: security-screen
     attributes:
       label: Security screening
-      description: Confirm that this is a normal bug report, not a vulnerability disclosure.
+      description: Confirm that the security policy permits this report in a public issue.
       options:
-        - label: This report does not include a suspected security vulnerability or exploit details.
+        - label: This report has no exploit details and needs no private route.
           required: true
   - type: input
     id: version

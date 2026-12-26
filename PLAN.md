@@ -272,11 +272,11 @@ payloads and browser error messages through DOM text nodes, never by interpolati
 
 ### Vulnerability reporting policy
 
-The repository policy is documented in [`SECURITY.md`](SECURITY.md). Suspected vulnerabilities
-must be reported through GitHub Private Vulnerability Reporting rather than a public issue. High
-and Critical findings involving code execution, data or secret exposure, CI/release/npm integrity,
-or host/runner compromise must also be notified to `devsec@sythos.net`. Public Issues remain for
-non-security bugs after security impact has been ruled out; when in doubt, keep the report private.
+The repository policy is documented in [`SECURITY.md`](SECURITY.md). Host, runner,
+package-integrity and infrastructure compromise go to `devsec@sythos.net`. Confirmed code execution
+without host compromise is tracked in a public issue, without exploit details. Other suspected
+vulnerabilities use GitHub Private Vulnerability Reporting, with an email to the same address for
+High or Critical impact. When in doubt, keep the report private.
 
 ### Build provenance and release attestations
 
