@@ -29,3 +29,10 @@
  * Original work. No code from any other barcode implementation.
  */
 export * from '../../index.js';
+/** The default export is the object that the script sets on the global. */
+declare const bundle: typeof import('../../index.js');
+export default bundle;
+declare global {
+  /** Set by `bundle/sythos-barcode.js`, with a `<script>` tag or an import. */
+  var SythosBarcode: typeof import('../../index.js');
+}
