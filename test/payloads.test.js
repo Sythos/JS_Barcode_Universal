@@ -194,6 +194,57 @@ test('SPARQCode: parseSPARQCodePayload reverses each convention, decodeSPARQCode
   assert.deepEqual(decodeSPARQCode(matrix), { type: 'phone', fields: { number: '+123' } });
 });
 
+const calendarTimes = { start: new Date('2026-01-01T10:00:00Z'), end: new Date('2026-01-01T11:00:00Z') };
+
+test('SPARQCode: calendar text uses RFC 5545 escapes', () => {
+  const payload = buildSPARQCodePayload('icalendar', {
+    ...calendarTimes, summary: 'a\\b;c,d', location: 'e\r\nf\rg\nh', description: 'i\nDTSTART:19990101T000000Z',
+  });
+  assert.deepEqual(payload.split('\r\n').slice(3, 8), [
+    'SUMMARY:a\\\\b\\;c\\,d',
+    'DTSTART:20260101T100000Z',
+    'DTEND:20260101T110000Z',
+    'LOCATION:e\\nf\\ng\\nh',
+    'DESCRIPTION:i\\nDTSTART:19990101T000000Z',
+  ]);
+});
+
+test('SPARQCode: calendar text round-trips, with each line break read as LF', () => {
+  for (const [input, expected = input] of [
+    ['a\nb'], ['a\r\nb', 'a\nb'], ['a\rb', 'a\nb'], ['C:\\new\\;,'], ['\\n'], ['end\\'],
+    ['x;y,z'], ['tab\there'], ['Caff\u00e8 \u{1F600}'], ['a\nDTSTART:19990101T000000Z'],
+  ]) {
+    const fields = { ...calendarTimes, summary: input, location: input, description: input };
+    const parsed = { ...calendarTimes, summary: expected, location: expected, description: expected };
+    assert.deepEqual(
+      parseSPARQCodePayload(buildSPARQCodePayload('icalendar', fields)),
+      { type: 'icalendar', fields: parsed },
+    );
+    assert.deepEqual(decodeSPARQCode(encodeSPARQCode('icalendar', fields)), { type: 'icalendar', fields: parsed });
+  }
+});
+
+test('SPARQCode: calendar text rejects characters that iCalendar TEXT cannot hold', () => {
+  for (const bad of ['a\u0000b', 'a\u000bb', 'a\u001fb', 'a\u007fb', 'a\ud800b', 'a\udc00']) {
+    for (const key of ['summary', 'location', 'description']) {
+      assert.throws(
+        () => encodeSPARQCode('icalendar', { ...calendarTimes, summary: 'ok', [key]: bad }),
+        { name: 'EncodeError' },
+      );
+    }
+  }
+});
+
+test('SPARQCode: existing calendar payloads still parse', () => {
+  const payload = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:Lunch, then talk; room C:\\temp',
+    'DTSTART:20260101T100000Z', 'DTEND:20260101T110000Z', 'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+  assert.deepEqual(parseSPARQCodePayload(payload), {
+    type: 'icalendar', fields: { summary: 'Lunch, then talk; room C:\\temp', ...calendarTimes },
+  });
+});
+
 test('Swiss QR-bill: Annex B check digit matches the specification\'s own worked example', () => {
   assert.equal(qrReferenceCheckDigit('21000000000313947143000901'), '7');
 });
