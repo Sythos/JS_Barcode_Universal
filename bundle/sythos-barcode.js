@@ -16768,6 +16768,11 @@ function peekBits(bytes, offset, count) {
     }
     return value;
 }
+function digitGroup(value, digits) {
+    if (value >= 10 ** digits)
+        throw new FormatError('rMQR: invalid numeric group ' + value);
+    return String(value).padStart(digits, '0');
+}
 function parseSegments(data, v) {
     const reader = new BitReader(data);
     let position = 0;
@@ -16802,24 +16807,29 @@ function parseSegments(data, v) {
         if (kind === 'numeric') {
             let remaining = count;
             while (remaining >= 3) {
-                const n = read(10).toString().padStart(3, '0');
-                text += n;
+                text += digitGroup(read(10), 3);
                 remaining -= 3;
             }
             if (remaining === 2)
-                text += read(7).toString().padStart(2, '0');
+                text += digitGroup(read(7), 2);
             else if (remaining === 1)
-                text += read(4).toString();
+                text += digitGroup(read(4), 1);
         }
         else if (kind === 'alphanumeric') {
             let remaining = count;
             while (remaining >= 2) {
                 const n = read(11);
+                if (n >= 45 * 45)
+                    throw new FormatError('rMQR: invalid alphanumeric pair ' + n);
                 text += ALPHANUMERIC_CHARS[Math.floor(n / 45)] + ALPHANUMERIC_CHARS[n % 45];
                 remaining -= 2;
             }
-            if (remaining)
-                text += ALPHANUMERIC_CHARS[read(6)];
+            if (remaining) {
+                const n = read(6);
+                if (n >= 45)
+                    throw new FormatError('rMQR: invalid alphanumeric value ' + n);
+                text += ALPHANUMERIC_CHARS[n];
+            }
         }
         else if (kind === 'byte') {
             const b = new Uint8Array(count);

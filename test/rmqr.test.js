@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BitMatrix } from '../src/js/core/bit-matrix.js';
 import { BitWriter } from '../src/js/core/bit-buffer.js';
+import { BitMatrix } from '../src/js/core/bit-matrix.js';
+import { FormatError } from '../src/js/core/errors.js';
+import { GF256_QR } from '../src/js/core/galois-field.js';
+import { rsEncode } from '../src/js/core/reed-solomon.js';
 import { encodeRMQR } from '../src/js/rmqr/encoder.js';
 import { decodeRMQR } from '../src/js/rmqr/decoder.js';
 import { detectRMQR } from '../src/js/rmqr/detector.js';
-import { RMQR_SIZES, validateTables, versionForSize } from '../src/js/rmqr/tables.js';
+import { RMQR_SIZES, dataModuleOrder, maskBit, validateTables, versionForSize } from '../src/js/rmqr/tables.js';
 
 test('rMQR tables expose exactly the 32 standard geometries', () => {
   assert.equal(RMQR_SIZES.length, 32);
@@ -95,6 +98,66 @@ test('rMQR explicit ISO-8859-1 returns exact character values for every byte', (
   const result = decodeRMQR(encodeRMQR(range, { mode: 'byte', charset: 'iso-8859-1' }));
   assert.equal(result.text, range);
   assert.notEqual(result.text.charCodeAt(0), 0x20ac);
+});
+
+// Build a symbol with valid Reed-Solomon codewords and arbitrary group values.
+function symbolWithGroups(mode, count, groups) {
+  const matrix = encodeRMQR('1', { version: 5 });
+  const v = versionForSize(matrix.width, matrix.height);
+  const layout = v.blockLayout('M');
+  const writer = new BitWriter();
+  writer.put(mode === 'numeric' ? 1 : 2, 3);
+  writer.put(count, v.countBits(mode));
+  for (const [value, bits] of groups) writer.put(value, bits);
+  writer.put(0, 3);
+  writer.padToByte();
+  while (writer.toBytes().length < layout.totalDataCodewords) writer.put(0, 8);
+  const data = writer.toBytes();
+  let offset = 0;
+  const blocks = layout.blocks.map((block) => {
+    const part = Array.from(data.slice(offset, offset += block.data));
+    return { data: part, ecc: rsEncode(part, block.ecc, GF256_QR, 0) };
+  });
+  const codewords = [];
+  for (const key of ['data', 'ecc']) {
+    for (let i = 0; i < Math.max(...blocks.map((b) => b[key].length)); i++) {
+      for (const block of blocks) if (i < block[key].length) codewords.push(block[key][i]);
+    }
+  }
+  dataModuleOrder(v.version).slice(0, codewords.length * 8).forEach(([x, y], bit) => {
+    const on = ((codewords[bit >>> 3] >>> (7 - (bit & 7))) & 1) === 1;
+    matrix.setValue(x, y, on !== Boolean(maskBit(x, y)));
+  });
+  return matrix;
+}
+
+test('rMQR decoder accepts the largest valid value of each group', () => {
+  for (const [mode, count, groups, text] of [
+    ['numeric', 3, [[999, 10]], '999'],
+    ['numeric', 2, [[99, 7]], '99'],
+    ['numeric', 1, [[9, 4]], '9'],
+    ['alphanumeric', 2, [[2024, 11]], '::'],
+    ['alphanumeric', 1, [[44, 6]], ':'],
+  ]) {
+    const result = decodeRMQR(symbolWithGroups(mode, count, groups));
+    assert.equal(result.text, text);
+    assert.equal(result.corrections, 0);
+  }
+});
+
+test('rMQR decoder rejects out-of-range numeric and alphanumeric groups', () => {
+  for (const [mode, count, bits, values] of [
+    ['numeric', 3, 10, [1000, 1023]],
+    ['numeric', 2, 7, [100, 127]],
+    ['numeric', 1, 4, [10, 15]],
+    ['alphanumeric', 2, 11, [2025, 2047]],
+    ['alphanumeric', 1, 6, [45, 63]],
+  ]) {
+    for (const value of values) {
+      const matrix = symbolWithGroups(mode, count, [[value, bits]]);
+      assert.throws(() => decodeRMQR(matrix), FormatError, mode + ' ' + value);
+    }
+  }
 });
 
 test('rMQR ECI 3 writes ISO-8859-1 bytes', () => {

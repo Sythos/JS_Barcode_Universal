@@ -85,6 +85,10 @@ function peekBits(bytes, offset, count) {
   }
   return value;
 }
+function digitGroup(value, digits) {
+  if (value >= 10 ** digits) throw new FormatError('rMQR: invalid numeric group ' + value);
+  return String(value).padStart(digits, '0');
+}
 function parseSegments(data, v) {
   const reader = new BitReader(data); let position = 0; let text = ''; const raw = []; let eci = 3; let mode;
   const read = (count) => { const value = reader.read(count); position += count; return value; };
@@ -96,8 +100,8 @@ function parseSegments(data, v) {
     const kind = mode === MODE.NUMERIC ? 'numeric' : mode === MODE.ALPHANUMERIC ? 'alphanumeric' : mode === MODE.BYTE ? 'byte' : mode === MODE.KANJI ? 'kanji' : null;
     if (!kind) throw new FormatError(`rMQR: unsupported mode ${mode}`);
     const count = read(v.countBits(kind));
-    if (kind === 'numeric') { let remaining = count; while (remaining >= 3) { const n = read(10).toString().padStart(3, '0'); text += n; remaining -= 3; } if (remaining === 2) text += read(7).toString().padStart(2, '0'); else if (remaining === 1) text += read(4).toString(); }
-    else if (kind === 'alphanumeric') { let remaining = count; while (remaining >= 2) { const n = read(11); text += ALPHANUMERIC_CHARS[Math.floor(n / 45)] + ALPHANUMERIC_CHARS[n % 45]; remaining -= 2; } if (remaining) text += ALPHANUMERIC_CHARS[read(6)]; }
+    if (kind === 'numeric') { let remaining = count; while (remaining >= 3) { text += digitGroup(read(10), 3); remaining -= 3; } if (remaining === 2) text += digitGroup(read(7), 2); else if (remaining === 1) text += digitGroup(read(4), 1); }
+    else if (kind === 'alphanumeric') { let remaining = count; while (remaining >= 2) { const n = read(11); if (n >= 45 * 45) throw new FormatError('rMQR: invalid alphanumeric pair ' + n); text += ALPHANUMERIC_CHARS[Math.floor(n / 45)] + ALPHANUMERIC_CHARS[n % 45]; remaining -= 2; } if (remaining) { const n = read(6); if (n >= 45) throw new FormatError('rMQR: invalid alphanumeric value ' + n); text += ALPHANUMERIC_CHARS[n]; } }
     else if (kind === 'byte') { const b = new Uint8Array(count); for (let i = 0; i < count; i++) { b[i] = read(8); raw.push(b[i]); } text += decodeBytes(b, eci); }
     else { const bytes = new Uint8Array(count * 2); for (let i = 0; i < count; i++) { const n = read(13); const v2 = n; const high = Math.floor(v2 / 0xc0); const low = v2 % 0xc0; const sjis = high < 0x1f ? 0x8140 + (high << 8) + low : 0xc140 + (high << 8) + low; bytes[i * 2] = sjis >> 8; bytes[i * 2 + 1] = sjis & 255; } try { text += new TextDecoder('shift_jis').decode(bytes); } catch { text += String.fromCharCode(...bytes); } }
   }
