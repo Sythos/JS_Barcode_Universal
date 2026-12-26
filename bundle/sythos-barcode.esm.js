@@ -757,6 +757,109 @@ __exports.binarize = binarize;
 
 };
 
+__modules["js/encode-options.js"] = function (__require, __exports) {
+/**
+ * Option check of the generic `encode` function.
+ *
+ * All formats share one public option type, so the compiler cannot reject an
+ * option of a different format. This module rejects it at runtime.
+ *
+ * @module encode-options
+ */
+const { EncodeError } = __require("js/core/errors.js");
+const RULES = new Map();
+function rule(formats, options, fixed = {}) {
+    const entry = { options: options ? options.split(' ') : [], fixed };
+    for (const format of formats.split(' '))
+        RULES.set(format, entry);
+}
+// Two-dimensional and stacked formats.
+rule('qr qrcode', 'ecc version mask charset kanji');
+rule('frameqr frame-qr canvas-qr', 'ecc version mask charset kanji canvas');
+rule('microqr micro-qr', 'ecc version mask mode');
+rule('rmqr r-mqr rectangular-micro-qr', 'ecc version mode charset eci');
+rule('datamatrix data-matrix', 'shape encoding gs1');
+rule('aztec aztec-code', 'layers compact eccPercent charset');
+rule('aztecrune aztec-rune rune', 'inverted');
+rule('pdf417 pdf-417 compactpdf417 compact-pdf417 compact-pdf-417', 'eccLevel rows columns rowHeight compaction aspectRatio');
+rule('micropdf417 micro-pdf417 micro-pdf-417', 'variant columns rowHeight compaction eci aspectRatio');
+rule('maxicode maxi-code', 'mode primary charset');
+rule('codablockf codablock-f codablock', 'rows columns rowHeight separatorHeight');
+rule('code16k code-16k', 'rows rowHeight separatorHeight mode gs1');
+rule('dotcode dot-code', 'width height columns rows aspectRatio mask encoding gs1');
+rule('hanxin han-xin', 'ecc version mask mode');
+// GS1 DataBar and GS1 Composite.
+rule('gs1databar14 gs1-databar14 databar', 'variant height linkage');
+rule('gs1databar-stacked gs1-databar-stacked databar-stacked', 'height topHeight bottomHeight separatorHeight moduleScale scale linkage', { variant: ['stacked'] });
+rule('gs1databar-stacked-omnidirectional gs1-databar-stacked-omnidirectional databar-stacked-omni', 'variant rowHeight height separatorModules linkage');
+rule('gs1databar-limited gs1-databar-limited databar-limited', 'height moduleScale scale linkage', { variant: ['limited'] });
+rule('gs1databar-expanded gs1-databar-expanded databar-expanded', 'height moduleScale scale linkage', { variant: ['expanded'] });
+rule('gs1composite gs1-composite composite', 'component separatorGap rowHeight moduleScale');
+// Linear formats. `checkDigit: true` agrees with a mandatory check character.
+const checked = { checkDigit: [true] };
+rule('ean13 ean8 upca upce isbn jan code93 itf14 itf6 code32 italian-pharmacode plessey japanpost japan-post', '', checked);
+rule('fim pharmacode ean2 ean5 kix imb onecode usps-onecode postbarc10 postbard22 postbarg12 dxfilmedge', '');
+rule('code128 gs1128', 'gs1', checked);
+rule('code39', 'checkDigit fullAscii wideRatio');
+rule('itf code11', 'checkDigit wideRatio');
+rule('codabar', 'start stop wideRatio');
+rule('msi postnet usps-postnet planet usps-planet rm4scc royalmail royal-mail', 'checkDigit');
+rule('auspost australia-post australiapost', 'customerEncoding custinfoenc');
+rule('code2of5 standard2of5 standard-2-of-5', 'checkDigit wideRatio', { variant: ['standard'] });
+rule('industrial2of5 industrial-2-of-5', 'checkDigit wideRatio', { variant: ['industrial'] });
+rule('iata2of5 iata-2-of-5', 'checkDigit wideRatio', { variant: ['iata'] });
+rule('datalogic2of5', 'checkDigit wideRatio', { variant: ['data-logic', 'datalogic'] });
+rule('matrix2of5', 'checkDigit wideRatio', { variant: ['matrix'] });
+rule('pzn', 'pzn8 variant', checked);
+rule('pzn7', '', { ...checked, variant: ['pzn7'] });
+rule('pzn8', 'pzn8', { ...checked, variant: ['pzn8'] });
+rule('telepen telepen-alpha', 'mode telepenMode numeric');
+rule('telepennumeric telepen-numeric', '', { mode: ['numeric'], telepenMode: ['numeric'], numeric: [true] });
+/** Every option name of the common type. Other names, for example `margin`, are not checked. */
+const OPTION_NAMES = new Set([...RULES.values()].flatMap((entry) => [...entry.options, ...Object.keys(entry.fixed)]));
+/**
+ * Reject an option that the selected format does not support. An unset option
+ * and a `false` switch request nothing, so they are valid for every format.
+ * An unknown format passes, because the dispatcher reports it.
+ *
+ * @throws {EncodeError}
+ */
+function checkEncodeOptions(format, options) {
+    const entry = RULES.get(format);
+    if (!entry)
+        return;
+    const values = options;
+    for (const name of OPTION_NAMES) {
+        const value = values[name];
+        if (value === undefined || value === null || value === false || entry.options.includes(name))
+            continue;
+        const fixed = entry.fixed[name];
+        if (fixed?.includes(value))
+            continue;
+        throw new EncodeError(fixed
+            ? `Format "${format}" does not support the value "${String(value)}" of the option "${name}"`
+            : `Format "${format}" does not support the option "${name}"`);
+    }
+    // These rules depend on the value of a supported option.
+    if ((format === 'pzn' || format === 'pzn7' || format === 'pzn8') && values.variant !== undefined
+        && values.variant !== null) {
+        if (values.variant !== 'pzn7' && values.variant !== 'pzn8') {
+            throw new EncodeError(`Format "${format}" does not support the value "${String(values.variant)}" of the option "variant"`);
+        }
+        if (values.variant === 'pzn7' && values.pzn8 === true) {
+            throw new EncodeError('PZN: the options "variant" and "pzn8" disagree');
+        }
+    }
+    if ((format === 'maxicode' || format === 'maxi-code') && values.primary !== undefined && values.primary !== null
+        && values.mode !== 2 && values.mode !== 3) {
+        throw new EncodeError('MaxiCode: the option "primary" applies only to modes 2 and 3');
+    }
+}
+
+__exports.checkEncodeOptions = checkEncodeOptions;
+
+};
+
 __modules["js/oned/patterns.js"] = function (__require, __exports) {
 /**
  * Pattern tables for the linear symbologies.
@@ -1199,6 +1302,15 @@ function toMatrix(modules) {
 function requireDigits(value, format) {
     if (!/^[0-9]+$/.test(value)) {
         throw new EncodeError(`${format}: payload must be digits only, got "${value}"`);
+    }
+}
+/**
+ * @param {number} wideRatio
+ * @param {string} format
+ */
+function requireWideRatio(wideRatio, format) {
+    if (!Number.isInteger(wideRatio) || wideRatio < 2 || wideRatio > 8) {
+        throw new EncodeError(`${format}: wide ratio must be an integer in 2..8, got ${wideRatio}`);
     }
 }
 /**
@@ -1809,6 +1921,7 @@ function encodeCode128(value, options = {}) {
 function encodeITF(value, options = {}) {
     const { checkDigit = false, wideRatio = 3 } = options;
     requireDigits(value, 'ITF');
+    requireWideRatio(wideRatio, 'ITF');
     let digits = value;
     if (checkDigit)
         digits += String(ean13CheckDigit(digits));
@@ -1885,6 +1998,7 @@ function encodeITF6(value) {
  */
 function encodeCodabar(value, options = {}) {
     const { wideRatio = 3 } = options;
+    requireWideRatio(wideRatio, 'Codabar');
     let text = value.toUpperCase();
     let start = (options.start || '').toUpperCase();
     let stop = (options.stop || '').toUpperCase();
@@ -1927,6 +2041,7 @@ const CODE11_CHARSET = '0123456789-';
  */
 function encodeCode11(value, options = {}) {
     const { checkDigit = true, wideRatio = 3 } = options;
+    requireWideRatio(wideRatio, 'Code 11');
     for (const ch of value) {
         if (!CODE11_CHARSET.includes(ch)) {
             throw new EncodeError(`Code 11: character '${ch}' is not encodable`);
@@ -15630,6 +15745,9 @@ function encodeMicroQR(text, options = {}) {
     const wantedEcc = options.ecc == null ? null : String(options.ecc).toUpperCase();
     if (wantedEcc === 'H')
         throw new EncodeError('Micro QR: error correction level H is unavailable');
+    if (wantedEcc != null && !['L', 'M', 'Q', 'DETECT'].includes(wantedEcc)) {
+        throw new EncodeError(`Micro QR: error correction level must be L, M, Q or DETECT, got "${options.ecc}"`);
+    }
     if (options.mask != null && (!Number.isInteger(options.mask) || options.mask < 0 || options.mask > 3)) {
         throw new EncodeError(`Micro QR: mask must be an integer 0-3, got ${options.mask}`);
     }
@@ -28346,6 +28464,7 @@ const { BitMatrix } = __require("js/core/bit-matrix.js");
 const { EncodeError, NotFoundError } = __require("js/core/errors.js");
 const { LuminanceSource, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } = __require("js/image/luminance.js");
 const { binarize } = __require("js/image/binarizer.js");
+const { checkEncodeOptions } = __require("js/encode-options.js");
 const { ONED_FORMATS, encodeCode32, encodePZN, encodeStandard2of5, encodeIndustrial2of5, encodeIATA2of5, encodePostnet, encodePlanet, encodeRM4SCC, encodeKIX, encodeAustraliaPost, encodeJapanPost, encodeIMB } = __require("js/oned/index.js");
 const { decodeOneD } = __require("js/oned/reader.js");
 const { encodeTelepen, encodeTelepenNumeric } = __require("js/oned/telepen.js");
@@ -28682,10 +28801,12 @@ function listFormats() {
  * @param {number} [options.canvas.centerY] Canvas centre Y in QR modules.
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
+ * @throws {EncodeError} If the selected format does not support an option or its value.
  */
 function encode(text, options = {}) {
     const format = String(options.format ?? 'qr').toLowerCase();
     const value = typeof text === 'number' ? String(text) : text;
+    checkEncodeOptions(format, options);
     if (typeof value !== 'string') {
         if (format === 'gs1composite' || format === 'gs1-composite' || format === 'composite') {
             return composite.encodeGS1Composite(value, options);

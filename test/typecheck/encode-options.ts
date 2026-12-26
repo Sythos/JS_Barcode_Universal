@@ -134,13 +134,13 @@ encode(
 );
 
 // Valid: stacked formats.
-encode('A', { format: 'code16k', mode: 'C', rows: 4, rowHeight: 8, separatorHeight: 1 });
+encode('1234', { format: 'code16k', mode: 'C', rows: 4, rowHeight: 8, separatorHeight: 1 });
 encode('A', { format: 'code16k', mode: 0 });
 encode('A', { format: 'codablockf', rows: 4, columns: 10, rowHeight: 3, separatorHeight: 1 });
 
 // Valid: DataBar options.
-encode('00012345678905', { format: 'gs1databar14', variant: 'omnidirectional', linkage: false, moduleScale: 2, height: 66 });
-encode('00012345678905', { format: 'gs1databar-limited', scale: 2 });
+encode('00012345678905', { format: 'gs1databar14', variant: 'omnidirectional', linkage: false, height: 66 });
+encode('00012345678905', { format: 'gs1databar-limited', moduleScale: 2, scale: 2 });
 encode('00012345678905', { format: 'gs1databar-stacked', topHeight: 5, separatorHeight: 1, bottomHeight: 7 });
 encode('00012345678905', { format: 'gs1databar-stacked-omnidirectional', variant: 'stacked-omni', separatorModules: 1 });
 

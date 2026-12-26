@@ -50,6 +50,7 @@ import { BitMatrix } from './core/bit-matrix.js';
 import { EncodeError, NotFoundError } from './core/errors.js';
 import { LuminanceSource, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image/luminance.js';
 import { binarize } from './image/binarizer.js';
+import { checkEncodeOptions } from './encode-options.js';
 import {
   ONED_FORMATS,
   encodeCode32,
@@ -549,10 +550,12 @@ export function listFormats() {
  * @param {number} [options.canvas.centerY] Canvas centre Y in QR modules.
  * @param {0|90|180|270} [options.canvas.angle] Canvas quarter-turn.
  * @returns {BitMatrix}
+ * @throws {EncodeError} If the selected format does not support an option or its value.
  */
 export function encode(text: EncodeInput, options: EncodeOptions = {}) {
   const format = String(options.format ?? 'qr').toLowerCase();
   const value = typeof text === 'number' ? String(text) : text;
+  checkEncodeOptions(format, options);
 
   if (typeof value !== 'string') {
     if (format === 'gs1composite' || format === 'gs1-composite' || format === 'composite') {

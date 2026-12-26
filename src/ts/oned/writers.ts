@@ -109,6 +109,16 @@ function requireDigits(value, format) {
 }
 
 /**
+ * @param {number} wideRatio
+ * @param {string} format
+ */
+function requireWideRatio(wideRatio, format) {
+  if (!Number.isInteger(wideRatio) || wideRatio < 2 || wideRatio > 8) {
+    throw new EncodeError(`${format}: wide ratio must be an integer in 2..8, got ${wideRatio}`);
+  }
+}
+
+/**
  * Modulo-10 check digit for the EAN/UPC family.
  *
  * Weights alternate 3 and 1, with the digit immediately left of the check
@@ -740,6 +750,7 @@ export function encodeCode128(value, options = {}) {
 export function encodeITF(value, options: {checkDigit?: boolean, wideRatio?: number} = {}) {
   const { checkDigit = false, wideRatio = 3 } = options;
   requireDigits(value, 'ITF');
+  requireWideRatio(wideRatio, 'ITF');
 
   let digits = value;
   if (checkDigit) digits += String(ean13CheckDigit(digits));
@@ -818,6 +829,7 @@ export function encodeITF6(value) {
  */
 export function encodeCodabar(value, options: {start?: string, stop?: string, wideRatio?: number} = {}) {
   const { wideRatio = 3 } = options;
+  requireWideRatio(wideRatio, 'Codabar');
   let text = value.toUpperCase();
   let start = (options.start || '').toUpperCase();
   let stop = (options.stop || '').toUpperCase();
@@ -864,6 +876,7 @@ const CODE11_CHARSET = '0123456789-';
  */
 export function encodeCode11(value, options: {checkDigit?: boolean, wideRatio?: number} = {}) {
   const { checkDigit = true, wideRatio = 3 } = options;
+  requireWideRatio(wideRatio, 'Code 11');
 
   for (const ch of value) {
     if (!CODE11_CHARSET.includes(ch)) {
