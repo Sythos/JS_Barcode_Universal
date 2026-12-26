@@ -52,6 +52,13 @@ test('rMQR forced numeric mode rejects invalid input before any bit write', (t) 
   assert.equal(putBit.mock.callCount(), 0);
 });
 
+test('rMQR rejects an unsupported mode', () => {
+  for (const mode of ['text', 'A', 2]) {
+    assert.throws(() => encodeRMQR('A', { mode }), { name: 'EncodeError', message: `rMQR: unsupported mode ${mode}` });
+  }
+  assert.equal(decodeRMQR(encodeRMQR('A', { mode: 'auto' })).text, 'A');
+});
+
 test('all standard geometries encode and decode a minimal payload when forced', () => {
   for (let i = 1; i <= 32; i++) {
     const v = versionForSize(...RMQR_SIZES[i - 1]);

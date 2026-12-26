@@ -58,7 +58,9 @@ export function code16kModeNumber(mode, gs1 = false) {
             return 0;
         if (mode === 'B')
             return gs1 ? 3 : 1;
-        return gs1 ? 4 : 2;
+        if (mode === 'C')
+            return gs1 ? 4 : 2;
+        throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
     }
     if (!Number.isInteger(mode) || mode < 0 || mode > 6) {
         throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');

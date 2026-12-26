@@ -129,13 +129,18 @@ export type EncodeInput = string | number | GS1CompositeInput | DXFilmEdgeFields
  */
 export declare function listFormats(): FormatInfo[];
 export type EncodeOptionsBase = {
-    ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4;
-    version?: number;
+    /** `DETECT` is the only level of Micro QR M1. */
+    ecc?: 'L' | 'M' | 'Q' | 'H' | 'L1' | 'L2' | 'L3' | 'L4' | 1 | 2 | 3 | 4 | 'DETECT';
+    /** A number, a Micro QR version (`M1` to `M4`) or an rMQR geometry (`R7x43`). */
+    version?: number | string;
     checkDigit?: boolean;
     customerEncoding?: 'character' | 'numeric';
     custinfoenc?: 'character' | 'numeric';
     pzn8?: boolean;
-    variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata';
+    /** PZN, Code 25 or DataBar variant name, or a MicroPDF417 variant number 1-34. */
+    variant?: 'pzn7' | 'pzn8' | 'standard' | 'industrial' | 'iata' | 'data-logic' | 'matrix'
+        | 'omnidirectional' | 'truncated' | 'stacked' | 'expanded' | 'limited'
+        | 'stacked-omnidirectional' | 'stacked-omni' | 'stackedomni' | number;
     wideRatio?: number;
     telepenMode?: 'ascii' | 'numeric';
     numeric?: boolean;
@@ -151,12 +156,32 @@ export type EncodeOptionsBase = {
     compaction?: 'auto' | 'text' | 'byte' | 'numeric';
     eci?: number;
     aspectRatio?: number;
-    mode?: 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'text' | 'byte';
+    mode?: 0 | 1 | 2 | 3 | 4 | 5 | 'auto' | 'numeric' | 'alphanumeric' | 'text' | 'byte' | 'kanji'
+        | 'ascii' | 'A' | 'B' | 'C';
     primary?: {
         postalCode: string;
         countryCode: number;
         serviceClass: number;
     };
+    /** Data Matrix symbol shape. */
+    shape?: 'any' | 'square' | 'rectangular';
+    /** Data Matrix or DotCode payload encoding. */
+    encoding?: 'ascii' | 'base256' | 'utf8' | 'latin1' | 'binary';
+    /** Kanji mode selection of the FrameQR Code profile. */
+    kanji?: boolean;
+    /** DotCode width in modules. */
+    width?: number;
+    /** Code 16K, Codablock-F or DataBar Stacked separator height. */
+    separatorHeight?: number;
+    /** DataBar Stacked row heights and separator width. */
+    topHeight?: number;
+    bottomHeight?: number;
+    separatorModules?: number;
+    /** Codabar start and stop characters (A, B, C or D). */
+    start?: string;
+    stop?: string;
+    /** Aztec Rune inverted polarity. */
+    inverted?: boolean;
     linkage?: boolean;
     moduleScale?: number;
     scale?: number;
@@ -175,7 +200,16 @@ export type EncodeOptionsBase = {
 };
 export type QREncodeOptions = EncodeOptionsBase & {
     format?: 'qr' | 'qrcode';
+    /** QR version 1-40. */
+    version?: number;
     /** QR data mask 0-7. The best-scoring mask is used if omitted. */
+    mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    /** QR byte-mode interpretation. */
+    charset?: 'auto' | 'utf-8' | 'iso-8859-1';
+};
+export type FrameQREncodeOptions = EncodeOptionsBase & {
+    format: 'frameqr' | 'frame-qr' | 'canvas-qr';
+    /** QR data mask 0-7. */
     mask?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
     /** QR byte-mode interpretation. */
     charset?: 'auto' | 'utf-8' | 'iso-8859-1';
@@ -184,10 +218,10 @@ export type OtherEncodeOptions = EncodeOptionsBase & {
     format: string;
     /** Han Xin data mask. */
     mask?: 0 | 1 | 2 | 3;
-    /** MaxiCode character set declaration. */
-    charset?: 'latin1';
+    /** rMQR, Aztec or MaxiCode character set. Each encoder has its own values. */
+    charset?: 'auto' | 'utf-8' | 'iso-8859-1' | 'latin1';
 };
-export type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
+export type EncodeOptions = QREncodeOptions | FrameQREncodeOptions | OtherEncodeOptions;
 /**
  * Encode a payload into a barcode matrix.
  *
@@ -200,12 +234,12 @@ export type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
  * @param {object} [options]
  * @param {string} [options.format] Format id. Default 'qr'.
  * @param {'L'|'M'|'Q'|'H'|'L1'|'L2'|'L3'|'L4'|1|2|3|4} [options.ecc] QR or Han Xin error-correction level.
- * @param {number} [options.version] QR version 1-40 or Han Xin version 1-3. Auto if omitted.
+ * @param {number|string} [options.version] QR 1-40, Han Xin 1-3, Micro QR M1-M4 or rMQR geometry. Auto if omitted.
  * @param {boolean} [options.checkDigit] Append a check digit, where optional.
  * @param {'character'|'numeric'} [options.customerEncoding] Australia Post customer-data encoding.
  * @param {'character'|'numeric'} [options.custinfoenc] Australia Post compatibility alias.
  * @param {boolean} [options.pzn8] Select the eight-digit PZN profile.
- * @param {'pzn7'|'pzn8'|'standard'|'industrial'|'iata'} [options.variant] PZN or Code 25 variant.
+ * @param {string|number} [options.variant] PZN, Code 25 or DataBar variant name, or MicroPDF417 variant number.
  * @param {number} [options.wideRatio] Wide-bar ratio for Code 25 variants.
  * @param {boolean} [options.fullAscii] Code 39 extended encoding.
  * @param {boolean} [options.gs1] Emit a leading FNC1.
@@ -222,7 +256,7 @@ export type EncodeOptions = QREncodeOptions | OtherEncodeOptions;
  * @param {number} [options.eci] MicroPDF417 byte-compaction ECI assignment (3 or 26).
  * @param {number} [options.aspectRatio] Preferred MicroPDF417 symbol aspect ratio.
  * @param {0|1|2|3|4|5|6|7} [options.mask] QR data mask 0-7, or Han Xin data mask 0-3.
- * @param {2|3|4|5|'auto'|'numeric'|'text'|'byte'} [options.mode] MaxiCode mode or Han Xin payload mode.
+ * @param {string|number} [options.mode] MaxiCode or Code 16K mode, or Han Xin, Micro QR, rMQR or Telepen payload mode.
  * @param {object} [options.canvas] FrameQR Code artwork reservation.
  * @param {'square'|'circle'|'diamond'} [options.canvas.shape] Canvas shape.
  * @param {number} [options.canvas.size] Odd canvas size in QR modules.

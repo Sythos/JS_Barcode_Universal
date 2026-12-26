@@ -30,3 +30,31 @@ test('generic image pipeline reads Micro QR and rMQR', () => {
     assert.equal(results[0].text, text);
   }
 });
+
+test('root encode accepts the documented format options', () => {
+  assert.equal(encode('12345', { format: 'microqr', version: 'M2', ecc: 'L' }).width, 13);
+  const rectangular = encode('A', { format: 'rmqr', version: 'R7x43', charset: 'utf-8' });
+  assert.deepEqual([rectangular.width, rectangular.height], [43, 7]);
+  const matrix = encode('A', { format: 'datamatrix', shape: 'rectangular', encoding: 'base256' });
+  assert.notEqual(matrix.width, matrix.height);
+});
+
+test('root encode rejects an invalid option value of the selected format', () => {
+  for (const options of [
+    { format: 'datamatrix', shape: 'circle' },
+    { format: 'datamatrix', encoding: 'utf8' },
+    { format: 'microqr', version: 'R7x43' },
+    { format: 'microqr', mode: 'auto' },
+    { format: 'rmqr', version: 'M2' },
+    { format: 'rmqr', ecc: 'L' },
+    { format: 'rmqr', charset: 'latin1' },
+    { format: 'rmqr', mode: 'ascii' },
+    { format: 'micropdf417', variant: 'matrix' },
+    { format: 'code16k', mode: 'kanji' },
+    { format: 'telepen', mode: 'kanji' },
+    { format: 'dotcode', encoding: 'base256' },
+    { format: 'maxicode', charset: 'utf-8' },
+  ]) {
+    assert.throws(() => encode('A', options), { name: 'EncodeError' }, JSON.stringify(options));
+  }
+});

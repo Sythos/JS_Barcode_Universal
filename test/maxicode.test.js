@@ -173,3 +173,10 @@ test('MaxiCode rejects malformed dimensions and structural noise', () => {
   source.flip(28, 0);
   assert.throws(() => decodeMaxiCode(source), /finder|structure|validation/i);
 });
+
+test('MaxiCode rejects a character set other than Latin-1', () => {
+  for (const charset of ['utf-8', 'iso-8859-1', 'auto']) {
+    assert.throws(() => encodeMaxiCode('A', { charset }), { name: 'EncodeError', message: /unsupported charset/ }, charset);
+  }
+  assert.doesNotThrow(() => encodeMaxiCode('A', { charset: 'latin1' }));
+});
