@@ -90,6 +90,14 @@ test('both bundles reject inherited property names as formats', async () => {
   }
 });
 
+test('the IIFE wrapper exports the members of the global', async () => {
+  const wrapper = await import(new URL('../bundle/sythos-barcode.iife-wrapper.js', import.meta.url));
+  const global = globalThis.SythosBarcode;
+  assert.equal(wrapper.default, global);
+  assert.deepEqual(Object.keys(wrapper).filter((name) => name !== 'default').sort(), Object.keys(global).sort());
+  for (const name of Object.keys(global)) assert.equal(wrapper[name], global[name], name);
+});
+
 test('the ESM bundle exposes the same surface as the IIFE bundle', async () => {
   const esm = await import(ESM_URL);
   assert.equal(esm.default.VERSION, PACKAGE_VERSION);

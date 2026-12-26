@@ -87,7 +87,7 @@ const svg = toSVG(encodeQR('https://example.com', { ecc: 'M' }), { scale: 8 });
 | `@sythos/js_barcode_universal/render/png` | `toPNG`, `toPNGDataURI` |
 | `@sythos/js_barcode_universal/render/image-data` | `toImageData`, `toCanvas` |
 | `@sythos/js_barcode_universal/bundle` | The prebuilt ESM bundle, as one file |
-| `@sythos/js_barcode_universal/bundle/iife` | The prebuilt IIFE bundle, for a `<script>` tag |
+| `@sythos/js_barcode_universal/bundle/iife` | An ES module that sets the `SythosBarcode` global of the IIFE bundle and exports its members |
 
 The `unpkg` and `jsdelivr` fields point at the IIFE bundle, so a CDN needs no install at all:
 
