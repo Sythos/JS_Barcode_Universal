@@ -239,5 +239,6 @@ Before deploying a release into a sensitive application:
   questions;
 - apply your own payload, URL, privacy, memory and business-policy checks.
 
-For a vulnerability or supply-chain concern, use the private reporting route
+For a supply-chain concern, send a private email to `devsec@sythos.net`. For a
+vulnerability, use the route for its impact
 in [SECURITY.md](https://github.com/Sythos/JS_Barcode_Universal/blob/main/SECURITY.md), not a public Issue with sensitive details.

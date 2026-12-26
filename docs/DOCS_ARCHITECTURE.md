@@ -267,11 +267,16 @@ decision.
 
 ## Security, legal and provenance boundaries
 
-The security guide must mirror `SECURITY.md`: ordinary reproducible decoder,
-rendering and documentation bugs can use Issues after security impact is ruled
-out; code execution, data exposure, package/CI compromise, host compromise or
-an input-validation trust-boundary bypass must use the private channel, with
-High/Critical reports also sent to `devsec@sythos.net`.
+The security guide must mirror `SECURITY.md`:
+
+- host, runner, package-integrity and infrastructure compromise go to
+  `devsec@sythos.net`;
+- confirmed code execution without host compromise uses a public Issue, without
+  exploit details;
+- other suspected vulnerabilities use the private channel, with High/Critical
+  reports also sent to `devsec@sythos.net`;
+- ordinary reproducible decoder, rendering and documentation bugs use Issues
+  after security impact is ruled out.
 
 The licensing guide must point to `LICENSE`, `NOTICE.md` and the specific files
 under `licenses/`. It must preserve these boundaries:
