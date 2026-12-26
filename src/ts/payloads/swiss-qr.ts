@@ -75,6 +75,11 @@ function mod97(value: string): number {
   return remainder;
 }
 
+/** Whether `reference` is an ISO 11649 Creditor Reference: 'RF', 2 check digits, up to 21 characters, valid MOD-97-10. */
+function isScorReference(reference: string): boolean {
+  return /^RF\d{2}[A-Z0-9]{1,21}$/.test(reference) && mod97(reference.slice(4) + reference.slice(0, 4)) === 1;
+}
+
 /** Whether `iban`'s own check digits (positions 3-4) satisfy the ISO 13616 MOD-97-10 rule. */
 export function validateIBAN(iban: string): boolean {
   const value = iban.replace(/\s/g, '').toUpperCase();
@@ -186,6 +191,7 @@ export function buildSwissQR(fields: SwissQRFields): string {
   } else if (referenceType === 'SCOR') {
     if (isQr) throw new EncodeError("Swiss QR-bill: referenceType 'SCOR' cannot be used with a QR-IBAN");
     if (!reference) throw new EncodeError("Swiss QR-bill: 'SCOR' requires a reference");
+    if (!isScorReference(reference)) throw new EncodeError('Swiss QR-bill: invalid SCOR reference');
     referenceLine = reference;
   } else if (referenceType === 'NON') {
     if (isQr) throw new EncodeError("Swiss QR-bill: referenceType 'NON' cannot be used with a QR-IBAN");
@@ -283,7 +289,7 @@ export function parseSwissQR(text: string): SwissQRFields {
     }
   } else if (referenceType === 'SCOR') {
     if (isQr) throw new FormatError("Swiss QR-bill: referenceType 'SCOR' cannot be used with a QR-IBAN");
-    if (!/^RF\d{2}[A-Z0-9]{1,21}$/.test(referenceLine) || mod97(referenceLine.slice(4) + referenceLine.slice(0, 4)) !== 1) {
+    if (!isScorReference(referenceLine)) {
       throw new FormatError('Swiss QR-bill: invalid SCOR reference');
     }
   } else if (referenceType === 'NON') {
