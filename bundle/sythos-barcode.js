@@ -22390,11 +22390,10 @@ function decodeMaxiCode(matrix, options = {}) {
                 const secondaryWords = codewords.slice(20, 20 + secondaryLength + (mode === 5 ? 56 : 40));
                 const secondary = correctSecondary(secondaryWords, secondaryLength);
                 // Modes 4 and 5 place the first nine secondary codewords in the
-                // primary message (after the mode indicator).  Padding in that
-                // prefix must be removed before joining the corrected secondary part.
+                // primary message (after the mode indicator).  The two parts are one
+                // stream: codeword 33 is padding or a shift target, so only the text
+                // decoder can tell them apart.
                 const primaryPayload = (mode === 4 || mode === 5) ? primary.slice(1) : [];
-                while (primaryPayload.length && primaryPayload[primaryPayload.length - 1] === 33)
-                    primaryPayload.pop();
                 const payload = decodeMaxiCodeText(primaryPayload.concat(secondary.data));
                 const result = {
                     format: 'maxicode',
