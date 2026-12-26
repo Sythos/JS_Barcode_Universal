@@ -165,8 +165,11 @@ function numericGlyphs(value) {
  * @param {boolean} [options.numeric] Use two-digit numeric compaction.
  * @returns {BitMatrix}
  */
-export function encodeTelepen(value, options: {numeric?: boolean, mode?: 'numeric'|'normal', telepenMode?: 'numeric'|'normal'} = {}) {
+export function encodeTelepen(value, options: {numeric?: boolean, mode?: 'ascii'|'numeric'|'normal', telepenMode?: 'ascii'|'numeric'|'normal'} = {}) {
   const text = String(value);
+  for (const mode of [options.mode, options.telepenMode]) {
+    if (mode != null && !['ascii', 'numeric', 'normal'].includes(mode)) throw new EncodeError(`Telepen: unsupported mode ${mode}`);
+  }
   const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
   if (text.length > TELEPEN_MAX_LENGTH) {
     throw new EncodeError(`Telepen: payload is limited to ${TELEPEN_MAX_LENGTH} characters`);

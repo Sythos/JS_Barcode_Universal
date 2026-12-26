@@ -301,6 +301,8 @@ export function encodeRMQR(text, options = {}) {
         forced = options.version;
     if (forced !== undefined && (!Number.isInteger(forced) || forced < 1 || forced > 32))
         throw new EncodeError('rMQR: version must be 1-32');
+    if (options.mode != null && !['auto', 'numeric', 'alphanumeric', 'byte', 'kanji'].includes(options.mode))
+        throw new EncodeError(`rMQR: unsupported mode ${options.mode}`);
     // Check before the version loop, which reports other errors as an overflow.
     if (options.mode === 'numeric' && !isNumeric(text))
         throw new EncodeError('rMQR: numeric mode accepts digits only');

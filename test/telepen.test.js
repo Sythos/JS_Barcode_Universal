@@ -78,3 +78,10 @@ test('Telepen enforces the payload length boundary', () => {
   assert.doesNotThrow(() => encodeTelepen('A'.repeat(TELEPEN_MAX_LENGTH)));
   assert.throws(() => encodeTelepen('A'.repeat(TELEPEN_MAX_LENGTH + 1)), /limited/);
 });
+
+test('Telepen rejects an unsupported mode', () => {
+  for (const options of [{ mode: 'kanji' }, { telepenMode: 'auto' }]) {
+    assert.throws(() => encodeTelepen('1234', options), { name: 'EncodeError', message: /unsupported mode/ });
+  }
+  for (const mode of ['ascii', 'numeric']) assert.doesNotThrow(() => encodeTelepen('1234', { mode }));
+});
