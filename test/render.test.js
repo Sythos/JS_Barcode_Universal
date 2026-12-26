@@ -902,8 +902,12 @@ function webglColors(options, attributes) {
 test('transparency: WebGL2 uploads colours in the alpha form of its context', () => {
   const options = { dark: '#ff000080', light: '#0000ff00' };
   const a = 128 / 255;
-  assert.deepEqual(webglColors(options, { premultipliedAlpha: false }), [[1, 0, 0, a], [0, 0, 1, 0]]);
-  assert.deepEqual(webglColors(options, { premultipliedAlpha: true }), [[a, 0, 0, a], [0, 0, 0, 0]]);
+  const straight = [[1, 0, 0, a], [0, 0, 1, 0]];
+  assert.deepEqual(webglColors(options, { alpha: true, premultipliedAlpha: false }), straight);
+  assert.deepEqual(webglColors(options, { alpha: true, premultipliedAlpha: true }),
+    [[a, 0, 0, a], [0, 0, 0, 0]]);
+  // Without an alpha channel, the context ignores `premultipliedAlpha`.
+  assert.deepEqual(webglColors(options, { alpha: false, premultipliedAlpha: true }), straight);
 });
 
 test('transparency: WebGPU uploads premultiplied colours for each alpha', async () => {

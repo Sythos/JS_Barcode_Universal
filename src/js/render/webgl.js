@@ -161,8 +161,10 @@ export function renderToCanvasWebGL(matrix, canvas, options = {}) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         // A context that the caller created first keeps its own attributes. A
-        // premultiplied context needs premultiplied colours.
-        const premultiplied = gl.getContextAttributes()?.premultipliedAlpha === true;
+        // premultiplied context needs premultiplied colours. A context without an
+        // alpha channel ignores the `premultipliedAlpha` flag.
+        const attributes = gl.getContextAttributes();
+        const premultiplied = attributes?.alpha !== false && attributes?.premultipliedAlpha === true;
         const toUniform = (colour) => {
             const [r, g, b, a] = parseColor(colour).map((c) => c / 255);
             return premultiplied ? [r * a, g * a, b * a, a] : [r, g, b, a];
