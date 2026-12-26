@@ -259,7 +259,42 @@
     codabar: 'A12345A',
     code11: '123456',
     msi: '1234567',
-    pharmacode: '1234'
+    pharmacode: '1234',
+    isbn: '9780306406157',
+    jan: '4901234567894',
+    itf6: '12345',
+    standard2of5: '123456',
+    industrial2of5: '123456',
+    iata2of5: '123456',
+    datalogic2of5: '123456',
+    matrix2of5: '123456',
+    fim: 'A',
+    plessey: '1234567',
+    code32: '12345678',
+    pzn: '123456',
+    telepen: 'Telepen',
+    ean2: '12',
+    ean5: '52495',
+    postnet: '12345',
+    planet: '12345678901',
+    rm4scc: 'SN34RD1A',
+    kix: '2500GG30250',
+    auspost: '1139987520',
+    japanpost: '1540023-16-4',
+    imb: '01234567094987654321',
+    aztecrune: '42',
+    compactpdf417: 'Compact PDF417 sample',
+    micropdf417: 'MicroPDF417 sample',
+    gs1databar14: '00012345678905',
+    'gs1databar-stacked': '00012345678905',
+    'gs1databar-stacked-omnidirectional': '00012345678905',
+    'gs1databar-limited': '00012345678905',
+    'gs1databar-expanded': '(01)00012345678905(17)260101',
+    maxicode: 'MaxiCode sample',
+    codablockf: 'Codablock-F sample',
+    code16k: 'Code 16K sample',
+    dotcode: 'DotCode sample',
+    hanxin: 'Han Xin sample'
   };
 
   /* ---8<--- payload builders --- (unit-tested from a scratch Node script that
@@ -509,6 +544,82 @@
     }
   ];
 
+  // Formats that need an object, not a string. Each entry has its own input
+  // fields and builds the value for encode(). `type` is the format id.
+  var FORMAT_TYPES = [
+    {
+      type: 'postbarc10',
+      fields: [
+        { id: 'postalCode', label: 'Postal code (ANANAN)', kind: 'text', value: 'K1S5B6' },
+        { id: 'machineId', label: 'Machine ID (4 digits, 0-3)', kind: 'text', value: '0123' }
+      ],
+      build: function (v) { return { postalCode: v.postalCode, machineId: v.machineId }; }
+    },
+    {
+      type: 'postbard22',
+      fields: [
+        { id: 'postalCode', label: 'Postal code (ANANAN)', kind: 'text', value: 'K1S5B6' },
+        { id: 'addressLocator', label: 'Address locator (4 characters)', kind: 'text', value: '1234' },
+        { id: 'customerInfo', label: 'Customer information (11 characters)', kind: 'text', value: 'SYTHOS 2026' }
+      ],
+      build: function (v) {
+        return { postalCode: v.postalCode, addressLocator: v.addressLocator, customerInfo: v.customerInfo };
+      }
+    },
+    {
+      type: 'postbarg12',
+      fields: [
+        { id: 'countryCode', label: 'Country code (3 digits)', kind: 'text', value: '124' },
+        { id: 'postalCode', label: 'Postal code (8 characters)', kind: 'text', value: 'K1S 5B6 ' }
+      ],
+      build: function (v) { return { countryCode: v.countryCode, postalCode: v.postalCode }; }
+    },
+    {
+      type: 'dxfilmedge',
+      // Text controls, so that the encoder sees and rejects a wrong value.
+      fields: [
+        { id: 'productCode', label: 'Product code (1-127)', kind: 'text', value: '79', half: true },
+        { id: 'generation', label: 'Generation (0-15)', kind: 'text', value: '4', half: true },
+        { id: 'frameNumber', label: 'Frame number (0-63, optional)', kind: 'text', value: '12' },
+        { id: 'halfFrame', label: 'Half frame', kind: 'checkbox', value: false }
+      ],
+      build: function (v) {
+        var out = {
+          productCode: optionalNumber(v.productCode),
+          generation: optionalNumber(v.generation),
+          halfFrame: v.halfFrame === true
+        };
+        var frame = optionalNumber(v.frameNumber);
+        if (frame !== undefined) out.frameNumber = frame;
+        return out;
+      }
+    },
+    {
+      type: 'gs1composite',
+      fields: [
+        { id: 'host', label: 'Linear format', kind: 'select', value: 'databar14', options: [
+          { value: 'databar14', label: 'DataBar Omnidirectional' },
+          { value: 'databar-truncated', label: 'DataBar Truncated' },
+          { value: 'databar-stacked', label: 'DataBar Stacked' },
+          { value: 'databar-stacked-omnidirectional', label: 'DataBar Stacked Omnidirectional' },
+          { value: 'databar-limited', label: 'DataBar Limited' },
+          { value: 'databar-expanded', label: 'DataBar Expanded' }
+        ] },
+        { id: 'value', label: 'Linear data (GTIN)', kind: 'text', value: '00012345678905' },
+        { id: 'data', label: 'Composite data (GS1 element string)', kind: 'text', value: '(17)260101' }
+      ],
+      build: function (v) {
+        return { linear: { format: v.host, value: ctTrim(v.value) }, data: ctTrim(v.data) };
+      }
+    }
+  ];
+
+  /** An empty field stays undefined: Number('') would give a silent 0. */
+  function optionalNumber(s) {
+    var raw = ctTrim(s);
+    return raw === '' ? undefined : Number(raw);
+  }
+
   var ctypeSel = el('ctype');
   var ctFieldsEl = el('ctFields');
   var ctType = CONTENT_TYPES[0].type;
@@ -516,7 +627,7 @@
   // One value bag per content type, seeded from the defaults, so switching
   // away and back inside a session never loses what was typed.
   var ctValues = {};
-  CONTENT_TYPES.forEach(function (def) {
+  function ctSeed(def) {
     var bag = {};
     def.fields.forEach(function (f) {
       bag[f.id] = (f.kind === 'checkbox')
@@ -524,17 +635,34 @@
         : (f.value === null || f.value === undefined ? '' : String(f.value));
     });
     ctValues[def.type] = bag;
+  }
 
+  CONTENT_TYPES.forEach(function (def) {
+    ctSeed(def);
     var o = document.createElement('option');
     o.value = def.type;
     o.textContent = def.label;
     ctypeSel.appendChild(o);
   });
   ctypeSel.value = ctType;
+  FORMAT_TYPES.forEach(ctSeed);
 
   function ctDef(typeId) {
     var found = CONTENT_TYPES.filter(function (d) { return d.type === typeId; });
     return found.length ? found[0] : CONTENT_TYPES[0];
+  }
+
+  function isQRLike() {
+    return formatSel.value === 'qr' || formatSel.value === 'frameqr';
+  }
+
+  function formatDef() {
+    return FORMAT_TYPES.filter(function (d) { return d.type === formatSel.value; })[0] || null;
+  }
+
+  /** The definition of the generated fields on screen, or null. */
+  function activeDef() {
+    return formatDef() || (isQRLike() ? ctDef(ctType) : null);
   }
 
   function ctFieldId(typeId, fieldId) {
@@ -587,9 +715,10 @@
   }
 
   function ctRender() {
-    var def = ctDef(ctType);
-    var bag = ctValues[def.type];
     while (ctFieldsEl.firstChild) ctFieldsEl.removeChild(ctFieldsEl.firstChild);
+    var def = activeDef();
+    if (!def) return;
+    var bag = ctValues[def.type];
 
     var fields = def.fields;
     var i = 0;
@@ -612,7 +741,8 @@
   }
 
   function ctSync() {
-    var def = ctDef(ctType);
+    var def = activeDef();
+    if (!def) return;
     var bag = ctValues[def.type];
     def.fields.forEach(function (f) {
       var node = document.getElementById(ctFieldId(def.type, f.id));
@@ -622,9 +752,9 @@
   }
 
   function currentPayload() {
-    var isQRLike = formatSel.value === 'qr' || formatSel.value === 'frameqr';
-    if (!isQRLike) return el('text').value;
-    if (ctType === 'text') return el('text').value;
+    var def = formatDef();
+    if (def) return def.build(ctValues[def.type]);
+    if (!isQRLike()) return el('text').value;
     var build = PAYLOAD_BUILDERS[ctType];
     return build ? build(ctValues[ctType]) : '';
   }
@@ -651,12 +781,14 @@
   var lastMatrix = null;
 
   function currentOptions() {
-    var options = {
-      format: formatSel.value,
-      ecc: el('ecc').value,
-      version: el('version').value ? Number(el('version').value) : undefined,
-      checkDigit: true
-    };
+    var options = { format: formatSel.value };
+    // With checkDigit, RM4SCC reads the last character as a check character.
+    if (formatSel.value !== 'rm4scc') options.checkDigit = true;
+    // The QR controls are hidden for other formats, so do not send them.
+    if (isQRLike()) {
+      options.ecc = el('ecc').value;
+      options.version = el('version').value ? Number(el('version').value) : undefined;
+    }
     if (formatSel.value === 'frameqr') {
       options.ecc = 'H';
       options.canvas = {
@@ -878,14 +1010,15 @@
   }
 
   function update() {
-    var isQR = formatSel.value === 'qr' || formatSel.value === 'frameqr';
+    var isQR = isQRLike();
     var isFrameQR = formatSel.value === 'frameqr';
+    var hasFields = !!activeDef();
     el('qrOpts').style.display = isQR ? '' : 'none';
     el('frameOpts').style.display = isFrameQR ? '' : 'none';
     el('ctWrap').style.display = isQR ? '' : 'none';
-    ctFieldsEl.style.display = isQR ? '' : 'none';
+    ctFieldsEl.style.display = hasFields ? '' : 'none';
     el('payloadWrap').style.display = isQR ? '' : 'none';
-    el('plainWrap').style.display = isQR ? 'none' : '';
+    el('plainWrap').style.display = hasFields ? 'none' : '';
     el('ecc').disabled = isFrameQR;
     if (isFrameQR) el('ecc').value = 'H';
 
@@ -895,8 +1028,11 @@
       : '';
 
     var payload = currentPayload();
-    el('payloadOut').textContent = payload;
-    el('payloadLen').textContent = payload.length + ' character' + (payload.length === 1 ? '' : 's');
+    var isText = typeof payload === 'string';
+    el('payloadOut').textContent = isText ? payload : '';
+    el('payloadLen').textContent = isText
+      ? payload.length + ' character' + (payload.length === 1 ? '' : 's')
+      : '';
 
     showError('');
     try {
@@ -930,7 +1066,7 @@
       '<span>modules <b>' + lastMatrix.width + '×' + lastMatrix.height + '</b></span>' +
       '<span>pixels <b>' + canvas.width + '×' + canvas.height + '</b></span>' +
       '<span>backend <b>' + out.backend + '</b></span>' +
-      '<span>bytes in <b>' + payload.length + '</b></span>';
+      (isText ? '<span>bytes in <b>' + payload.length + '</b></span>' : '');
   }
 
   function saveBlob(blob, name) {
@@ -979,6 +1115,7 @@
 
   formatSel.addEventListener('change', function () {
     if (SAMPLES[formatSel.value]) el('text').value = SAMPLES[formatSel.value];
+    ctRender();               // the fields depend on the format
     update();
   });
 
