@@ -10,6 +10,7 @@ import {
   MAXICODE_GRID,
   validateMaxiCodeTables,
 } from '../src/js/maxicode/index.js';
+import { decodeMaxiCodeText } from '../src/js/maxicode/decoder.js';
 
 const PRIMARY = {
   postalCode: '123456789',
@@ -61,6 +62,26 @@ test('MaxiCode round-trips every ISO-8859-1 byte through Code Sets C, D and E', 
     const decoded = decodeMaxiCode(encodeMaxiCode(bytes, { mode: 4 }));
     assert.deepEqual([...decoded.bytes], [...bytes]);
   }
+});
+
+test('MaxiCode round-trips FS, GS and RS in Code Sets A and B', () => {
+  for (const mode of [2, 3, 4, 5]) {
+    const primary = { ...PRIMARY, postalCode: '123456' };
+    for (const separator of ['\u001C', '\u001D', '\u001E']) {
+      // Uppercase text stays in Code Set A. Lowercase text latches Code Set B.
+      for (const text of [`A${separator}B`, `a${separator}b`]) {
+        const decoded = decodeMaxiCode(encodeMaxiCode(text, { mode, primary }));
+        assert.equal(decoded.text, text);
+        assert.deepEqual([...decoded.bytes], [...Buffer.from(text, 'latin1')]);
+      }
+    }
+  }
+});
+
+test('MaxiCode fails on unsupported characters and unassigned codewords', () => {
+  assert.throws(() => encodeMaxiCode('a\u0100b'), /ISO-8859-1/);
+  assert.throws(() => decodeMaxiCodeText([0]), /not assigned in Code Set A/);
+  assert.throws(() => decodeMaxiCodeText([63, 55]), /not assigned in Code Set B/);
 });
 
 test('MaxiCode keeps shifted codeword 33 at the primary message boundary', () => {
