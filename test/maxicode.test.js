@@ -5,12 +5,12 @@ import { decode, toImageData } from '../src/index.js';
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
 import {
   decodeMaxiCode,
+  decodeMaxiCodeText,
   detectAndDecodeMaxiCode,
   encodeMaxiCode,
   MAXICODE_GRID,
   validateMaxiCodeTables,
 } from '../src/js/maxicode/index.js';
-import { decodeMaxiCodeText } from '../src/js/maxicode/decoder.js';
 
 const PRIMARY = {
   postalCode: '123456789',
@@ -62,6 +62,18 @@ test('MaxiCode round-trips every ISO-8859-1 byte through Code Sets C, D and E', 
     const decoded = decodeMaxiCode(encodeMaxiCode(bytes, { mode: 4 }));
     assert.deepEqual([...decoded.bytes], [...bytes]);
   }
+});
+
+test('MaxiCode numeric shift returns one byte for each of its nine digits', () => {
+  // Codeword 31 starts the shift. Five six-bit codewords hold the value 1.
+  const shift = [31, 0, 0, 0, 0, 1];
+  const alone = decodeMaxiCodeText(shift);
+  assert.equal(alone.text, '000000001');
+  assert.deepEqual([...alone.bytes], [48, 48, 48, 48, 48, 48, 48, 48, 49]);
+
+  const mixed = decodeMaxiCodeText([1, ...shift, 2]);
+  assert.equal(mixed.text, 'A000000001B');
+  assert.deepEqual([...mixed.bytes], [65, 48, 48, 48, 48, 48, 48, 48, 48, 49, 66]);
 });
 
 test('MaxiCode round-trips FS, GS and RS in Code Sets A and B', () => {
