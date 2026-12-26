@@ -95,7 +95,9 @@ export function buildSEPAQR(fields: SEPAQRFields): string {
     structuredReference, unstructuredReference, beneficiaryInfo,
   } = fields;
 
-  if (version !== '001' && version !== '002') throw new EncodeError('SEPA QR: version must be 001 or 002');
+  if (version !== '001' && version !== '002') {
+    throw new EncodeError('SEPA QR: version must be 001 or 002');
+  }
   if (!name) throw new EncodeError('SEPA QR: name is required');
   if (!iban) throw new EncodeError('SEPA QR: iban is required');
   if (version === '001' && !bic) throw new EncodeError("SEPA QR: bic is required for version '001'");
