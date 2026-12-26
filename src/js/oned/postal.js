@@ -841,7 +841,8 @@ function classifyBars(image) {
     return { states, unit, bounds: { x: runs[0].start, y: minY, width: runs[runs.length - 1].end - runs[0].start, height: maxY - minY } };
 }
 function canonicalFormat(value) {
-    return POSTAL_ALIASES[String(value).toLowerCase()] ?? null;
+    const name = String(value).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(POSTAL_ALIASES, name) ? POSTAL_ALIASES[name] : null;
 }
 /** Decode a postal raster, returning only structurally complete symbols. */
 export function decodePostal(image, options = {}) {
