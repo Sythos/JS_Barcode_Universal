@@ -43,3 +43,11 @@ test('MicroPDF417 public API encodes, renders and decodes a clean raster', () =>
   assert.equal(Number.isInteger(result.variant), true);
   assert.equal(listFormats().find((format) => format.id === 'micropdf417')?.canRead, true);
 });
+
+test('MicroPDF417 keeps a leading U+FEFF in UTF-8 text', () => {
+  const input = '\uFEFFABC';
+  const symbol = encode(input, { format: 'micropdf417' });
+  const [result] = decode(toImageData(symbol, { scale: 4, margin: 4 }), { formats: ['micropdf417'] });
+
+  assert.equal(result.text, input);
+});
