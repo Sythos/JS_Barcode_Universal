@@ -81,7 +81,7 @@ try {
   // 3. JavaScript consumer: import the root and every subpath.
   const jsConsumer = `
 import { createRequire } from 'node:module';
-const specifiers = ${JSON.stringify(specifiers.filter((specifier) => specifier !== `${packageName}/package.json`))};
+const specifiers = ${JSON.stringify(specifiers)};
 for (const specifier of specifiers) {
   const loaded = await import(specifier);
   if (Object.keys(loaded).length === 0) throw new Error('no exports from ' + specifier);
@@ -146,8 +146,7 @@ if (decodeDXFilmEdgeMatrix(film)?.generation !== 7) throw new Error('DX Film Edg
   // Collect the runtime export names of each entry point.
   const surfaceScript = `
 const surface = {};
-for (const specifier of ${JSON.stringify(jsSpecifiers)}) {
-  if (specifier.endsWith('/package.json')) continue;
+for (const specifier of ${JSON.stringify(specifiers)}) {
   surface[specifier] = Object.keys(await import(specifier));
 }
 process.stdout.write(JSON.stringify(surface));
