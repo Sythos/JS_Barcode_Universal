@@ -69,6 +69,15 @@ const matrix = encodeCompactPDF417('COMPACT PDF417', {
 console.log(decodeCompactPDF417(matrix).text);
 ```
 
+`encodeCompactPDF417` accepts a string, a `Uint8Array` or a `number[]`:
+
+- A `number[]` contains bytes. Each element must be an integer from 0 to 255.
+- A `number[]` gives the same symbol as a `Uint8Array` with the same bytes.
+- Byte input needs the `auto` or `byte` compaction mode.
+- Byte input has no ECI. The decoder reads the bytes as ISO-8859-1.
+
+An invalid array element causes an `EncodeError`.
+
 Do not swap a compact symbol into a `pdf417` allow-list merely because both
 names contain PDF417. Use `formats: ['compactpdf417']` when the symbol is known
 to be compact, or include both IDs when an application explicitly wants both

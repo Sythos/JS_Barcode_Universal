@@ -41,6 +41,9 @@ declare function dimensions(needed: any, level: any, options: any, rowHeight: an
  * the physical truncated layout: right row indicators are omitted and the
  * stop pattern is reduced to one dark module.
  *
+ * A `number[]` value contains bytes. Each element must be an integer in 0..255.
+ * It gives the same symbol as a `Uint8Array` with the same bytes.
+ *
  * @param {string|Uint8Array|number[]} value
  * @param {object} [options]
  * @returns {import('../core/bit-matrix.js').BitMatrix}
