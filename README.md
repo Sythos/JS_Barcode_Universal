@@ -4,7 +4,7 @@
 
 Generate and read 1D linear and 2D matrix barcodes with an open-source JavaScript and TypeScript SDK. The project is distributed under the MIT License and has zero runtime dependencies. It runs in browsers, Web Workers, and Node.js 24 or newer. Bun compatibility is checked by a separate workflow.
 
-The current release is `1.6.14`.
+The current release is `1.6.15`.
 
 - **Encode and render:** create supported barcode symbols and render them as SVG, PNG, canvas output, or RGBA image data.
 - **Detect and read:** decode supported formats from RGBA pixels. The SDK does not capture camera frames; an application provides the image data.
@@ -93,8 +93,8 @@ The `unpkg` and `jsdelivr` fields point at the IIFE bundle, so a CDN needs no in
 
 ```html
 <script src="https://unpkg.com/@sythos/js_barcode_universal"></script>
-<script src="https://unpkg.com/@sythos/js_barcode_universal@1.6.14"></script>
-<script src="https://cdn.jsdelivr.net/npm/@sythos/js_barcode_universal@1.6.14"></script>
+<script src="https://unpkg.com/@sythos/js_barcode_universal@1.6.15"></script>
+<script src="https://cdn.jsdelivr.net/npm/@sythos/js_barcode_universal@1.6.15"></script>
 ```
 
 Pin the version for anything you ship; the unpinned form resolves to `latest` and will move under
@@ -1332,7 +1332,7 @@ attestation confirms build provenance; it is not an ISO barcode-conformance cert
 clearance, or a guarantee that the implementation is vulnerability-free.
 
 Release automation validates the package version against the selected Git tag; it does not invent
-or increment versions by itself. The current release is `1.6.14`.
+or increment versions by itself. The current release is `1.6.15`.
 
 ---
 

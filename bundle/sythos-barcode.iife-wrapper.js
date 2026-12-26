@@ -1,5 +1,5 @@
 /*!
- * Sythos Barcode Suite v1.6.14
+ * Sythos Barcode Suite v1.6.15
  *
  * MIT License
  *
