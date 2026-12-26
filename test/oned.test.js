@@ -247,6 +247,25 @@ test('Code 39 wraps the payload in start/stop characters', () => {
   assert.doesNotThrow(() => encodeCode39('abc', { fullAscii: true }));
 });
 
+test('Code 39 accepts only the wide ratios 2 and 3', () => {
+  // Three characters (payload plus two guards) and two inter-character gaps.
+  // Each character has 6 narrow and 3 wide elements.
+  assert.equal(encodeCode39('A', { wideRatio: 2 }).width, 3 * 12 + 2);
+  assert.equal(encodeCode39('A', { wideRatio: 3 }).width, 3 * 15 + 2);
+  assert.equal(encodeCode39('A').width, encodeCode39('A', { wideRatio: 3 }).width);
+
+  const image = stretch(encodeCode39('RATIO2', { wideRatio: 2 }));
+  assert.equal(decodeOneD(image, { formats: ['code39'] })[0].text, 'RATIO2');
+
+  for (const wideRatio of [2.5, 2.9999, NaN, Infinity, -Infinity, 0, -1, -3, 1, 4, '2', '3', null]) {
+    assert.throws(
+      () => encodeCode39('A', { wideRatio }),
+      (error) => error instanceof EncodeError && /wide ratio must be 2 or 3/.test(error.message),
+      `wideRatio ${String(wideRatio)}`,
+    );
+  }
+});
+
 test('Code 39 check digit is the modulo-43 sum', () => {
   const plain = encodeCode39('CODE39');
   const checked = encodeCode39('CODE39', { checkDigit: true });
