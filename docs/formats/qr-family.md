@@ -156,7 +156,7 @@ RFC 5545 section 3.3.11 specifies:
 The parser reverses these escapes. An older payload without escapes still
 parses. However, the parser reads `\\`, `\;`, `\,`, `\n` and `\N` in it as escapes.
 
-**vCard** (RFC 6350) builds a correctly escaped vCard 3.0 contact card,
+**vCard** (version 3.0, RFC 2426) builds a correctly escaped vCard 3.0 contact card,
 and reads one back with `decodeVCard`:
 
 ```js
@@ -169,6 +169,24 @@ const matrix = encodeVCard({
 
 const fields = decodeVCard(matrix); // { firstName: 'Mario', lastName: 'Rossi', ... }
 ```
+
+The vCard functions use these rules:
+
+- The builder separates lines with CRLF. The parser accepts CRLF, LF and CR.
+- CRLF, LF and CR in a field value are one line break. The parser returns LF.
+- The card must start with `BEGIN:VCARD` and end with `END:VCARD`.
+- The card must contain one `VERSION:3.0` line. Other versions are not supported.
+- Only `TEL` and `ADR` accept one `TYPE` parameter.
+- A `TYPE` value can be a comma-separated list without duplicates. Letter case is not important.
+
+The permitted `TYPE` values are:
+
+- `TEL`: `HOME`, `MSG`, `WORK`, `PREF`, `VOICE`, `FAX`, `CELL`, `VIDEO`,
+  `PAGER`, `BBS`, `MODEM`, `CAR`, `ISDN`, `PCS`.
+- `ADR`: `DOM`, `INTL`, `POSTAL`, `PARCEL`, `HOME`, `WORK`, `PREF`.
+
+`buildVCard` throws `EncodeError` for an unsupported `TYPE` value.
+`parseVCard` throws `FormatError` for text that does not obey these rules.
 
 **Swiss QR-bill** (SIX Interbank Clearing's payment-slip QR payload)
 builds and validates the fixed-line payload, including the IBAN/QR-IBAN
