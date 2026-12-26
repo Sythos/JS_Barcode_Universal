@@ -171,3 +171,10 @@ test('DotCode rejects malformed matrices and unsafe allocation requests', () => 
     get: () => false,
   }), /at most 16777216 pixels/);
 });
+
+test('DotCode rejects an unsupported encoding', () => {
+  for (const encoding of ['ascii', 'base256', 'utf-8']) {
+    assert.throws(() => encodeDotCode('A', { encoding }), { name: 'EncodeError', message: /unsupported encoding/ }, encoding);
+  }
+  assert.doesNotThrow(() => encodeDotCode('A', { encoding: 'latin1' }));
+});

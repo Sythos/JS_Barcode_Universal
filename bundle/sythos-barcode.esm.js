@@ -2543,6 +2543,10 @@ function numericGlyphs(value) {
  */
 function encodeTelepen(value, options = {}) {
     const text = String(value);
+    for (const mode of [options.mode, options.telepenMode]) {
+        if (mode != null && !['ascii', 'numeric', 'normal'].includes(mode))
+            throw new EncodeError(`Telepen: unsupported mode ${mode}`);
+    }
     const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
     if (text.length > TELEPEN_MAX_LENGTH) {
         throw new EncodeError(`Telepen: payload is limited to ${TELEPEN_MAX_LENGTH} characters`);
@@ -16654,6 +16658,8 @@ function encodeRMQR(text, options = {}) {
         forced = options.version;
     if (forced !== undefined && (!Number.isInteger(forced) || forced < 1 || forced > 32))
         throw new EncodeError('rMQR: version must be 1-32');
+    if (options.mode != null && !['auto', 'numeric', 'alphanumeric', 'byte', 'kanji'].includes(options.mode))
+        throw new EncodeError(`rMQR: unsupported mode ${options.mode}`);
     // Check before the version loop, which reports other errors as an overflow.
     if (options.mode === 'numeric' && !isNumeric(text))
         throw new EncodeError('rMQR: numeric mode accepts digits only');
@@ -22129,6 +22135,9 @@ function placeMaxiCodeCodewords(codewords) {
  * @returns {MaxiCodeMatrix}
  */
 function encodeMaxiCode(value, options = {}) {
+    if (options.charset != null && options.charset !== 'latin1') {
+        throw new EncodeError(`MaxiCode: unsupported charset "${String(options.charset)}"`);
+    }
     const mode = normalizeMode(options);
     const data = encodeMaxiCodeText(value);
     const secondaryLength = mode === 5 ? 68 : 84;
@@ -23173,7 +23182,9 @@ function code16kModeNumber(mode, gs1 = false) {
             return 0;
         if (mode === 'B')
             return gs1 ? 3 : 1;
-        return gs1 ? 4 : 2;
+        if (mode === 'C')
+            return gs1 ? 4 : 2;
+        throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
     }
     if (!Number.isInteger(mode) || mode < 0 || mode > 6) {
         throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
@@ -24510,6 +24521,9 @@ function matrixForData(data, options, encoding, gs1) {
 /** Encode a string or byte payload into a DotCode module matrix. */
 function encodeDotCode(value, options = {}) {
     const requestedEncoding = options.encoding ?? (value instanceof Uint8Array || Array.isArray(value) ? 'binary' : 'utf8');
+    if (!['utf8', 'latin1', 'binary'].includes(requestedEncoding)) {
+        throw new EncodeError(`DotCode: unsupported encoding "${String(options.encoding)}"`);
+    }
     const bytes = bytesFor(value, requestedEncoding);
     if (!bytes.length)
         throw new EncodeError('DotCode: payload must not be empty');

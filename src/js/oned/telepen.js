@@ -157,6 +157,10 @@ function numericGlyphs(value) {
  */
 export function encodeTelepen(value, options = {}) {
     const text = String(value);
+    for (const mode of [options.mode, options.telepenMode]) {
+        if (mode != null && !['ascii', 'numeric', 'normal'].includes(mode))
+            throw new EncodeError(`Telepen: unsupported mode ${mode}`);
+    }
     const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
     if (text.length > TELEPEN_MAX_LENGTH) {
         throw new EncodeError(`Telepen: payload is limited to ${TELEPEN_MAX_LENGTH} characters`);

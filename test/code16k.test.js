@@ -80,3 +80,10 @@ test('Code 16K detector rejects unrelated and incomplete matrices', () => {
   }
   assert.equal(detectAndDecodeCode16K(cropped), null);
 });
+
+test('Code 16K rejects an unsupported mode name', () => {
+  for (const mode of ['kanji', 'numeric', 'a']) {
+    assert.throws(() => encodeCode16K('1234', { mode }), { name: 'EncodeError', message: /mode must be A, B, C/ }, mode);
+  }
+  assert.doesNotThrow(() => encodeCode16K('1234', { mode: 'C' }));
+});

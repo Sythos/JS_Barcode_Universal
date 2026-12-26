@@ -410,6 +410,9 @@ function matrixForData(data: number[], options: DotCodeEncodeOptions, encoding: 
 /** Encode a string or byte payload into a DotCode module matrix. */
 export function encodeDotCode(value: DotCodeInput, options: DotCodeEncodeOptions = {}): DotCodeMatrix {
   const requestedEncoding = options.encoding ?? (value instanceof Uint8Array || Array.isArray(value) ? 'binary' : 'utf8');
+  if (!['utf8', 'latin1', 'binary'].includes(requestedEncoding)) {
+    throw new EncodeError(`DotCode: unsupported encoding "${String(options.encoding)}"`);
+  }
   const bytes = bytesFor(value, requestedEncoding);
   if (!bytes.length) throw new EncodeError('DotCode: payload must not be empty');
   const encoded = encodeDataCodewords(bytes, options.gs1 === true, requestedEncoding === 'binary');

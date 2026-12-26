@@ -381,7 +381,10 @@ export function placeMaxiCodeCodewords(codewords) {
  * @param {MaxiCodeEncodeOptions} [options]
  * @returns {MaxiCodeMatrix}
  */
-export function encodeMaxiCode(value, options = {}) {
+export function encodeMaxiCode(value, options: { charset?: unknown } = {}) {
+  if (options.charset != null && options.charset !== 'latin1') {
+    throw new EncodeError(`MaxiCode: unsupported charset "${String(options.charset)}"`);
+  }
   const mode = normalizeMode(options);
   const data = encodeMaxiCodeText(value);
   const secondaryLength = mode === 5 ? 68 : 84;
