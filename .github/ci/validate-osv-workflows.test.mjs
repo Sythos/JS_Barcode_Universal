@@ -139,8 +139,9 @@ test('the report warns about another configuration and does not fail', () => {
   assert.doesNotMatch(run([[current], [oldKey]], known).stdout, /::warning/u);
   assert.match(
     uploadJob,
-    /gh api --paginate --slurp \\\n.*analyses\?ref=\$\{GITHUB_REF\}&per_page=100" \\\n.*--others\n/u,
+    /gh api --paginate --slurp \\\n.*analyses\?ref=\$\{GITHUB_REF\}&per_page=100" \\\n.*> "\$\{analyses\}"\n.*--others < "\$\{analyses\}"\n/u,
   );
+  assert.match(uploadJob, /- name: Report other code scanning configurations\n {8}continue-on-error: true\n/u);
 });
 
 test('the upload job checks the record of its own upload', () => {
