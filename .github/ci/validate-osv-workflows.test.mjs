@@ -39,14 +39,21 @@ test('the report goes to the existing code scanning configuration', () => {
   assert.match(scanJob, /--format=sarif/u);
   assert.match(uploadJob, /\n {4}if: \$\{\{ !cancelled\(\) \}\}\n/u);
   assert.match(uploadJob, /category: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
+  assert.match(uploadJob, /CODEQL_ACTION_ANALYSIS_KEY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
 });
 
 const expected = {
   commit: 'a'.repeat(40),
   ref: 'refs/heads/main',
   category: '.github/workflows/osv-scanner.yml:osv-scan',
+  analysisKey: '.github/workflows/osv-scanner.yml:osv-scan',
 };
-const analysis = { commit_sha: expected.commit, ref: expected.ref, category: expected.category };
+const analysis = {
+  commit_sha: expected.commit,
+  ref: expected.ref,
+  category: expected.category,
+  analysis_key: expected.analysisKey,
+};
 
 test('the record check accepts only the current commit, ref and configuration', () => {
   assert.equal(findRecord([analysis], expected), analysis);
@@ -55,6 +62,7 @@ test('the record check accepts only the current commit, ref and configuration', 
     { commit_sha: 'b'.repeat(40) },
     { ref: 'refs/heads/other' },
     { category: '.github/workflows/osv-code-scanning.yml:upload' },
+    { analysis_key: '.github/workflows/osv-code-scanning.yml:upload' },
   ]) {
     assert.equal(findRecord([{ ...analysis, ...change }], expected), undefined);
   }
@@ -67,7 +75,12 @@ test('the record check fails when code scanning has no record', () => {
     [fileURLToPath(new URL('check-code-scanning-record.mjs', import.meta.url))],
     {
       input: JSON.stringify(analyses),
-      env: { GITHUB_SHA: expected.commit, GITHUB_REF: expected.ref, CATEGORY: expected.category },
+      env: {
+        GITHUB_SHA: expected.commit,
+        GITHUB_REF: expected.ref,
+        CATEGORY: expected.category,
+        ANALYSIS_KEY: expected.analysisKey,
+      },
     },
   ).status;
   assert.equal(run([analysis]), 0);
@@ -78,5 +91,6 @@ test('the upload job checks the record of its own upload', () => {
   assert.match(uploadJob, /\n {8}id: upload\n/u);
   assert.match(uploadJob, /SARIF_ID: \$\{\{ steps\.upload\.outputs\.sarif-id \}\}\n/u);
   assert.match(uploadJob, /CATEGORY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
+  assert.match(uploadJob, /ANALYSIS_KEY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n {8}run:/u);
   assert.match(uploadJob, /\| node \.github\/ci\/check-code-scanning-record\.mjs\n/u);
 });
