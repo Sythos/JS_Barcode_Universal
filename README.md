@@ -1258,6 +1258,10 @@ expression mistakes. The allow-list records Blue Oak 1.0.0 only for the developm
 transitive dependency; it is not shipped in the SDK package. These checks use repository or
 GitHub-provided permissions only; they do not add runtime dependencies to the SDK.
 
+A [separate workflow](.github/workflows/osv-code-scanning.yml) sends the OSV Scanner results to code
+scanning. It runs on pushes to `main`, each week and on manual request. Only its upload job can write
+security events.
+
 The same pull-request gate runs a bounded, deterministic `fast-check` property suite across the
 supported 1D and 2D encoders and decoders. It checks matrix invariants and round-trip payloads with
 small, reproducible inputs; the fuzzing harness stays in development-only test files and is excluded

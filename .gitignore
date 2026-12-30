@@ -160,6 +160,7 @@ tools/*
 tools/type-consumers/*
 !tools/type-consumers/decode-results.consumer.ts
 !.github/ci/validate-lockfile-security.test.mjs
+!.github/ci/validate-osv-workflows.test.mjs
 
 # --- Build configuration a consumer never runs ----------------------------
 tsconfig.json
