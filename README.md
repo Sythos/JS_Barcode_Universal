@@ -1342,7 +1342,7 @@ or increment versions by itself. The current release is `1.6.15`.
 
 ## Licence
 
-MIT © 2026 Sythos (https://www.sythos.net). Every source file carries the header.
+MIT © 2026-2027 Sythos (https://www.sythos.net). Every source file carries the header.
 
 **The implementation is original Sythos work.** No third-party barcode source code is copied into
 or shipped by this package. The symbologies are implemented from published descriptions of the
