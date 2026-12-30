@@ -35,11 +35,22 @@ test('only the upload job can write security events', () => {
   assert.deepEqual(uploadJob.match(/\S+:\s*write\b/gu), ['security-events: write']);
 });
 
-test('the report goes to the existing code scanning configuration', () => {
+const configurationKeys = [
+  '.github/workflows/osv-scanner.yml:osv-scan',
+  '.github/workflows/osv-code-scanning.yml:upload',
+];
+
+test('the report goes to each existing code scanning configuration', () => {
   assert.match(scanJob, /--format=sarif/u);
   assert.match(uploadJob, /\n {4}if: \$\{\{ !cancelled\(\) \}\}\n/u);
-  assert.match(uploadJob, /category: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
-  assert.match(uploadJob, /CODEQL_ACTION_ANALYSIS_KEY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
+  const matrix = uploadJob.match(/\n {8}analysis-key:\n((?: {10}- .+\n)+)/u)?.[1];
+  assert.deepEqual(matrix?.trim().split(/\n/u).map((line) => line.trim().slice(2)), configurationKeys);
+  assert.match(uploadJob, /\n {6}fail-fast: false\n/u);
+  assert.match(uploadJob, /category: \.github\/workflows\/osv-scanner\.yml:osv-scan\n {10}matrix: 'null'\n/u);
+  assert.match(uploadJob, /CODEQL_ACTION_ANALYSIS_KEY: \$\{\{ matrix\.analysis-key \}\}\n/u);
+  assert.ok(uploadJob.includes(
+    `KNOWN_ANALYSIS_KEYS: >-\n${configurationKeys.map((key) => `            ${key}\n`).join('')}`,
+  ));
 });
 
 const expected = {
@@ -99,10 +110,14 @@ test('the report names each other configuration of the same tool once', () => {
     { ...oldKey, ref: 'refs/heads/other' },
     { ...oldKey, tool: { name: 'other-tool' } },
   ], expected), []);
+  assert.deepEqual(
+    findOtherConfigurations([current, oldKey], { ...expected, knownKeys: configurationKeys }),
+    [],
+  );
 });
 
 test('the report warns about another configuration and does not fail', () => {
-  const run = (pages) => spawnSync(
+  const run = (pages, env = {}) => spawnSync(
     process.execPath,
     [fileURLToPath(new URL('check-code-scanning-record.mjs', import.meta.url)), '--others'],
     {
@@ -112,6 +127,7 @@ test('the report warns about another configuration and does not fail', () => {
         GITHUB_REF: expected.ref,
         CATEGORY: expected.category,
         ANALYSIS_KEY: expected.analysisKey,
+        ...env,
       },
     },
   );
@@ -119,6 +135,8 @@ test('the report warns about another configuration and does not fail', () => {
   assert.equal(found.status, 0);
   assert.ok(found.stdout.includes(`::warning title=Other code scanning configuration::${oldKeyText}`));
   assert.doesNotMatch(run([[current]]).stdout, /::warning/u);
+  const known = { KNOWN_ANALYSIS_KEYS: configurationKeys.join(' ') };
+  assert.doesNotMatch(run([[current], [oldKey]], known).stdout, /::warning/u);
   assert.match(
     uploadJob,
     /gh api --paginate --slurp \\\n.*analyses\?ref=\$\{GITHUB_REF\}&per_page=100" \\\n.*--others\n/u,
@@ -129,6 +147,6 @@ test('the upload job checks the record of its own upload', () => {
   assert.match(uploadJob, /\n {8}id: upload\n/u);
   assert.match(uploadJob, /SARIF_ID: \$\{\{ steps\.upload\.outputs\.sarif-id \}\}\n/u);
   assert.match(uploadJob, /CATEGORY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n/u);
-  assert.match(uploadJob, /ANALYSIS_KEY: \.github\/workflows\/osv-scanner\.yml:osv-scan\n {8}run:/u);
+  assert.match(uploadJob, /ANALYSIS_KEY: \$\{\{ matrix\.analysis-key \}\}\n {8}run:/u);
   assert.match(uploadJob, /\| node \.github\/ci\/check-code-scanning-record\.mjs\n/u);
 });
