@@ -129,8 +129,11 @@ jobs:
 
       # A configuration that is not in the matrix gets no new results, and GitHub can
       # report it as out of date. This step only warns. It removes nothing,
-      # because a removal also removes the alert history.
+      # because a removal also removes the alert history. A failure of this step
+      # does not fail the job. The script reads a file, not a pipe, because Node
+      # stopped with a segmentation fault while it read the pipe.
       - name: Report other code scanning configurations
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,6 +144,8 @@ jobs:
             .github/workflows/osv-code-scanning.yml:upload
         run: |
           set -euo pipefail
+          analyses="${RUNNER_TEMP:?}/code-scanning-analyses.json"
           gh api --paginate --slurp \
             "repos/${GITHUB_REPOSITORY}/code-scanning/analyses?ref=${GITHUB_REF}&per_page=100" \
-            | node .github/ci/check-code-scanning-record.mjs --others
+            > "${analyses}"
+          node .github/ci/check-code-scanning-record.mjs --others < "${analyses}"
