@@ -4,10 +4,10 @@ name: OSV-Scanner
 # schedule. The pull request scan reads the lockfile of the merged result, so a
 # dependency version that has a known advisory fails the pull request before it
 # reaches main. It complements the Dependency Review workflow, which compares
-# only the dependencies that the pull request changes. The scanner runs without
-# SARIF upload, so this workflow needs only read access and no third-party
-# account or secret. The CLI release asset is verified with its published
-# SHA-256 before it is executed.
+# only the dependencies that the pull request changes. This workflow needs only
+# read access and no third-party account or secret. The osv-code-scanning.yml
+# workflow sends the results to Code Scanning. The CLI release asset is verified
+# with its published SHA-256 before it is executed.
 on:
   push:
     branches:
