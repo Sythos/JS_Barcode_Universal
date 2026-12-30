@@ -174,6 +174,9 @@ the repository and its development toolchain; the Blue Oak 1.0.0 allow-list entr
 development-only `minimatch` transitive dependency and is not shipped in the SDK. The controls do
 not become part of the SDK consumed at runtime.
 
+A separate workflow sends the OSV Scanner results to GitHub code scanning. It runs on pushes to
+`main`, each week and on manual request. Only its upload job can write security events.
+
 The same pull-request gate runs a bounded, deterministic `fast-check` property suite across the
 supported 1D and 2D encoders and decoders. It checks matrix invariants and round-trip payloads with
 small, reproducible inputs; the fuzzing harness remains development-only and is excluded from the
