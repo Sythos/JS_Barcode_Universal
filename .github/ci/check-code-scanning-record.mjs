@@ -18,13 +18,17 @@ export function findRecord(analyses, expected) {
 }
 
 // No workflow uploads to these configurations, so GitHub can report them as out of date.
+// The known analysis keys are the keys that get an upload of the same category.
 export function findOtherConfigurations(analyses, expected) {
   const onRef = analyses.filter((analysis) => analysis.ref === expected.ref);
   const tools = new Set(onRef
     .filter((analysis) => isCurrentConfiguration(analysis, expected))
     .map((analysis) => analysis.tool?.name));
+  const keys = [expected.analysisKey, ...expected.knownKeys ?? []];
+  const isKnown = (analysis) => keys
+    .some((analysisKey) => isCurrentConfiguration(analysis, { ...expected, analysisKey }));
   const others = onRef
-    .filter((analysis) => tools.has(analysis.tool?.name) && !isCurrentConfiguration(analysis, expected))
+    .filter((analysis) => tools.has(analysis.tool?.name) && !isKnown(analysis))
     .map((analysis) => `analysis key ${analysis.analysis_key}, category ${trimCategory(analysis.category)}`);
   return [...new Set(others)];
 }
@@ -59,6 +63,7 @@ function runCli() {
     ref: process.env.GITHUB_REF,
     category: process.env.CATEGORY,
     analysisKey: process.env.ANALYSIS_KEY,
+    knownKeys: process.env.KNOWN_ANALYSIS_KEYS?.split(/\s+/u).filter(Boolean),
   };
   const analyses = JSON.parse(readFileSync(0, 'utf8'));
   if (process.argv.includes('--others')) {

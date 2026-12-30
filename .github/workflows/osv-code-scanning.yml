@@ -75,6 +75,17 @@ jobs:
       contents: read
       security-events: write
 
+    # Code scanning has two configurations of this scan. The first uploads of this
+    # workflow made the second one. Each configuration needs the current results,
+    # or GitHub can report it as out of date. The upload action accepts one upload
+    # of a category in each job, so each configuration has its own job.
+    strategy:
+      fail-fast: false
+      matrix:
+        analysis-key:
+          - .github/workflows/osv-scanner.yml:osv-scan
+          - .github/workflows/osv-code-scanning.yml:upload
+
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,18 +98,20 @@ jobs:
           name: osv-scanner-sarif
           path: ${{ runner.temp }}/sarif
 
-      # The category and the analysis key are the names of the old Code Scanning
-      # configuration. Do not change them, or GitHub can keep that configuration
-      # as out of date. The action reads the analysis key from the environment.
-      # The record check fails if the action ignores this value.
+      # The category and the analysis keys are the names of the existing Code
+      # Scanning configurations. Do not change them, or GitHub can keep a
+      # configuration as out of date. The action reads the analysis key from the
+      # environment. The record check fails if the action ignores this value.
+      # The matrix input stays null, because these configurations have no matrix.
       - name: Upload the report to code scanning
         id: upload
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         env:
-          CODEQL_ACTION_ANALYSIS_KEY: .github/workflows/osv-scanner.yml:osv-scan
+          CODEQL_ACTION_ANALYSIS_KEY: ${{ matrix.analysis-key }}
         with:
           sarif_file: ${{ runner.temp }}/sarif/osv-scanner.sarif
           category: .github/workflows/osv-scanner.yml:osv-scan
+          matrix: 'null'
 
       # The upload step waits until GitHub processes the report. This step then
       # proves that code scanning records the current commit.
@@ -108,13 +121,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SARIF_ID: ${{ steps.upload.outputs.sarif-id }}
           CATEGORY: .github/workflows/osv-scanner.yml:osv-scan
-          ANALYSIS_KEY: .github/workflows/osv-scanner.yml:osv-scan
+          ANALYSIS_KEY: ${{ matrix.analysis-key }}
         run: |
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/code-scanning/analyses?sarif_id=${SARIF_ID:?}" \
             | node .github/ci/check-code-scanning-record.mjs
 
-      # A configuration with another name gets no new results, and GitHub can
+      # A configuration that is not in the matrix gets no new results, and GitHub can
       # report it as out of date. This step only warns. It removes nothing,
       # because a removal also removes the alert history.
       - name: Report other code scanning configurations
@@ -122,7 +135,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATEGORY: .github/workflows/osv-scanner.yml:osv-scan
-          ANALYSIS_KEY: .github/workflows/osv-scanner.yml:osv-scan
+          ANALYSIS_KEY: ${{ matrix.analysis-key }}
+          KNOWN_ANALYSIS_KEYS: >-
+            .github/workflows/osv-scanner.yml:osv-scan
+            .github/workflows/osv-code-scanning.yml:upload
         run: |
           set -euo pipefail
           gh api --paginate --slurp \
