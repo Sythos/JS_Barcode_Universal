@@ -113,3 +113,18 @@ jobs:
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/code-scanning/analyses?sarif_id=${SARIF_ID:?}" \
             | node .github/ci/check-code-scanning-record.mjs
+
+      # A configuration with another name gets no new results, and GitHub can
+      # report it as out of date. This step only warns. It removes nothing,
+      # because a removal also removes the alert history.
+      - name: Report other code scanning configurations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: .github/workflows/osv-scanner.yml:osv-scan
+          ANALYSIS_KEY: .github/workflows/osv-scanner.yml:osv-scan
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/code-scanning/analyses?ref=${GITHUB_REF}&per_page=100" \
+            | node .github/ci/check-code-scanning-record.mjs --others

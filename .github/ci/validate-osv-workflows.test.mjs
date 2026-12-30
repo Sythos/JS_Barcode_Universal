@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { findRecord } from './check-code-scanning-record.mjs';
+import { findOtherConfigurations, findRecord } from './check-code-scanning-record.mjs';
 import { validateWorkflowText } from './validate-attestations.mjs';
 
 const read = (name) => readFileSync(new URL(`../workflows/${name}`, import.meta.url), 'utf8')
@@ -85,6 +85,44 @@ test('the record check fails when code scanning has no record', () => {
   ).status;
   assert.equal(run([analysis]), 0);
   assert.equal(run([]), 1);
+});
+
+const current = { ...analysis, tool: { name: 'scanner' } };
+const oldKey = { ...current, analysis_key: '.github/workflows/osv-code-scanning.yml:upload' };
+const oldKeyText = `analysis key ${oldKey.analysis_key}, category ${expected.category}`;
+
+test('the report names each other configuration of the same tool once', () => {
+  assert.deepEqual(findOtherConfigurations([current, oldKey, oldKey], expected), [oldKeyText]);
+  assert.deepEqual(findOtherConfigurations([
+    current,
+    { ...current, commit_sha: 'b'.repeat(40), category: `${expected.category}/` },
+    { ...oldKey, ref: 'refs/heads/other' },
+    { ...oldKey, tool: { name: 'other-tool' } },
+  ], expected), []);
+});
+
+test('the report warns about another configuration and does not fail', () => {
+  const run = (pages) => spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('check-code-scanning-record.mjs', import.meta.url)), '--others'],
+    {
+      input: JSON.stringify(pages),
+      encoding: 'utf8',
+      env: {
+        GITHUB_REF: expected.ref,
+        CATEGORY: expected.category,
+        ANALYSIS_KEY: expected.analysisKey,
+      },
+    },
+  );
+  const found = run([[current], [oldKey]]);
+  assert.equal(found.status, 0);
+  assert.ok(found.stdout.includes(`::warning title=Other code scanning configuration::${oldKeyText}`));
+  assert.doesNotMatch(run([[current]]).stdout, /::warning/u);
+  assert.match(
+    uploadJob,
+    /gh api --paginate --slurp \\\n.*analyses\?ref=\$\{GITHUB_REF\}&per_page=100" \\\n.*--others\n/u,
+  );
 });
 
 test('the upload job checks the record of its own upload', () => {
