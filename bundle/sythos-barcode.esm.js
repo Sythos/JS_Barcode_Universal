@@ -2693,6 +2693,9 @@ function encodeTelepenNumeric(value) {
 const TELEPEN_RUNS = Array.from({ length: 128 }, (_, value) => telepenPattern(value).split('').map(Number));
 const START_RUNS = TELEPEN_RUNS[TELEPEN_START_VALUE];
 const STOP_RUNS = TELEPEN_RUNS[TELEPEN_STOP_VALUE];
+const STOP_PATTERN = telepenPattern(TELEPEN_STOP_VALUE);
+/** Light modules that must follow Stop before other dark content. */
+const TELEPEN_QUIET_ZONE_MODULES = 10;
 /** @param {Uint8Array} row @param {number} start @param {number} count */
 function measureRuns(row, start, count) {
     if (start < 0 || start >= row.length || row[start] !== 1)
@@ -2763,11 +2766,15 @@ function matchStop(row, start) {
     const score = runVariance(measured.counters, STOP_RUNS, 1);
     if (!Number.isFinite(score))
         return null;
-    for (let index = measured.end; index < row.length; index++) {
-        if (row[index] === 1)
-            return { score, end: measured.end, terminal: false };
-    }
-    return { score, end: measured.end, terminal: true };
+    // The last light run holds the one-module space of Stop and the quiet zone.
+    // Only this run counts: dark pixels after a full quiet zone are unrelated.
+    // The edge of the row also ends a symbol, so bare rows stay readable.
+    const bars = measured.counters.slice(0, -1).reduce((sum, width) => sum + width, 0);
+    const unit = bars / (widthTotal(STOP_PATTERN) - STOP_RUNS[STOP_RUNS.length - 1]);
+    const tail = measured.counters[STOP_RUNS.length - 1];
+    const terminal = measured.end >= row.length
+        || tail >= unit * (STOP_RUNS[STOP_RUNS.length - 1] + TELEPEN_QUIET_ZONE_MODULES);
+    return { score, end: measured.end, terminal };
 }
 /** @param {Uint8Array} row @param {number} start @param {number[]} expected */
 function findStart(row, start, expected) {
