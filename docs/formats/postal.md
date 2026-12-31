@@ -145,6 +145,12 @@ const numericData = encodeAustraliaPost('595643911112345', {
 });
 ```
 
+Character customer data must not end with a lowercase `z`. The bar states of
+`z` are the same as the filler states that complete the customer field. A
+reader cannot tell a final `z` from unused capacity. The writer rejects this
+input with `EncodeError`. A `z` before a different character is valid, for
+example `zA`. Numeric customer data does not have this limit.
+
 `custinfoenc` is accepted as a compatibility alias. On decode, the reader tries
 both public alphabets when no preference is supplied. Applications that know
 the producer's mode should pass `customerEncoding: 'character'` or
