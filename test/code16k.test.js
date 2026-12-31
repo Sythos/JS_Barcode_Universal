@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { build } from 'esbuild';
 
 import { BitMatrix } from '../src/js/core/bit-matrix.js';
 import { decode, encode, toImageData } from '../src/index.js';
+import * as bundle from '../bundle/sythos-barcode.esm.js';
 import {
   CODE16K_MAX_ROWS,
   CODE16K_MIN_ROWS,
   CODE16K_ROW_PAIRS,
+  code16kDimensions,
+  code16kModeNumber,
   decodeCode16K,
   detectAndDecodeCode16K,
   encodeCode16K,
@@ -86,4 +92,111 @@ test('Code 16K rejects an unsupported mode name', () => {
     assert.throws(() => encodeCode16K('1234', { mode }), { name: 'EncodeError', message: /mode must be A, B, C/ }, mode);
   }
   assert.doesNotThrow(() => encodeCode16K('1234', { mode: 'C' }));
+});
+
+const GS1_VALUE = '0100012345678905';
+// The check characters (the last two values) are calculated by hand from the
+// modulo-107 rules: the weights start at 2 for C1 and at 1 for C2.
+const GS1_B_CODEWORDS = [10, 102, 99, 1, 0, 1, 23, 45, 67, 89, 5, 103, 103, 35, 91];
+const GS1_C_CODEWORDS = [11, 102, 1, 0, 1, 23, 45, 67, 89, 5, 103, 103, 103, 4, 49];
+
+/** Compile the TypeScript source in memory and import it. */
+async function importTypeScript() {
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('../src/ts/index.ts', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    logLevel: 'silent',
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
+}
+
+/** Return each public write path with the readers of the same implementation. */
+async function code16kPaths() {
+  const implementations = [
+    ['JavaScript', { decode, decodeCode16K, encode, encodeCode16K, toImageData }],
+    ['TypeScript', await importTypeScript()],
+    ['ESM bundle', bundle],
+  ];
+  return implementations.flatMap(([name, api]) => {
+    const readImage = (matrix) => {
+      const image = api.toImageData(matrix, { scale: 2, margin: 10 });
+      const hits = api.decode(image, { formats: ['code16k'], binarizer: 'global' });
+      assert.equal(hits.length, 1);
+      return hits[0];
+    };
+    const readers = { read: api.decodeCode16K, readImage };
+    return [
+      { name: `${name} encodeCode16K`, write: (options) => api.encodeCode16K(GS1_VALUE, options), ...readers },
+      ...['code16k', 'code-16k'].map((format) => ({
+        name: `${name} encode ${format}`,
+        write: (options) => api.encode(GS1_VALUE, { format, ...options }),
+        ...readers,
+      })),
+    ];
+  });
+}
+
+test('Code 16K writes GS1 data for each compatible GS1 request', async () => {
+  const cases = [
+    [{ gs1: true }, 3, GS1_B_CODEWORDS],
+    [{ mode: 'B', gs1: true }, 3, GS1_B_CODEWORDS],
+    [{ mode: 'C', gs1: true }, 4, GS1_C_CODEWORDS],
+    [{ mode: 3, gs1: true }, 3, GS1_B_CODEWORDS],
+    [{ mode: 4, gs1: true }, 4, GS1_C_CODEWORDS],
+    [{ mode: 3 }, 3, GS1_B_CODEWORDS],
+    [{ mode: 4 }, 4, GS1_C_CODEWORDS],
+  ];
+  for (const { name, write, read, readImage } of await code16kPaths()) {
+    for (const [options, mode, codewords] of cases) {
+      const label = `${name} ${JSON.stringify(options)}`;
+      const matrix = write(options);
+      const direct = read(matrix);
+      assert.deepEqual(direct.codewords, codewords, label);
+      assert.equal(direct.mode, mode, label);
+      for (const hit of [direct, readImage(matrix)]) {
+        assert.equal(hit.text, GS1_VALUE, label);
+        assert.equal(hit.symbologyIdentifier, ']K1', label);
+        assert.equal(hit.gs1, true, label);
+      }
+    }
+  }
+});
+
+test('Code 16K rejects a GS1 request that conflicts with the mode', async () => {
+  const paths = await code16kPaths();
+  for (const mode of ['A', 0, 1, 2]) {
+    const expected = { name: 'EncodeError', message: /does not support GS1 data/ };
+    for (const { name, write } of paths) {
+      assert.throws(() => write({ mode, gs1: true }), expected, `${name} ${mode}`);
+    }
+    assert.throws(() => code16kDimensions(GS1_VALUE, { mode, gs1: true }), expected, `${mode}`);
+    assert.throws(() => code16kModeNumber(mode, true), expected, `${mode}`);
+  }
+  for (const mode of [5, 6]) {
+    for (const { name, write } of paths) {
+      assert.throws(() => write({ mode, gs1: true }), { name: 'EncodeError', message: /shift encoder/ }, `${name} ${mode}`);
+    }
+  }
+});
+
+test('Code 16K writes ordinary data without a GS1 request', async () => {
+  const cases = [[undefined, 1], ['A', 0], ['B', 1], ['C', 2], [0, 0], [1, 1], [2, 2]];
+  for (const { name, write, read, readImage } of await code16kPaths()) {
+    for (const [mode, expected] of cases) {
+      for (const gs1 of [undefined, false]) {
+        const label = `${name} ${mode} ${gs1}`;
+        const matrix = write({ mode, gs1 });
+        const direct = read(matrix);
+        assert.equal(direct.mode, expected, label);
+        assert.equal(direct.codewords.includes(102), false, label);
+        for (const hit of [direct, readImage(matrix)]) {
+          assert.equal(hit.text, GS1_VALUE, label);
+          assert.equal(hit.symbologyIdentifier, ']K0', label);
+          assert.equal(hit.gs1, undefined, label);
+        }
+      }
+    }
+  }
 });
