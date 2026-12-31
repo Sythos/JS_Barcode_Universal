@@ -192,6 +192,12 @@ against an adversarial sweep of random noise and repeating textures during
 implementation — the initial scale-proportional-only threshold false-matched
 camera noise almost every time.
 
+A Code 128 symbol contains the FIM patterns between narrow spaces. A light run
+of 4.5 modules or less is thus a quiet zone only in one of these cases:
+
+- The dark area next to it is wider than 4.5 modules.
+- The dark area next to it reaches the image edge.
+
 ### ITF-6
 
 `itf6` is not a separate symbology — it is the existing ITF grammar
