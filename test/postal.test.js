@@ -83,3 +83,131 @@ test('all seven postal formats are advertised as readable and writable', () => {
   assert.equal(entries.length, 7);
   assert.ok(entries.every((entry) => entry.canWrite && entry.canRead && entry.kind === '1D'));
 });
+
+// One case for each of the seven formats. The bar width is 2 pixels, the light
+// margin is 16 pixels and the quiet zone is 4 pixels.
+const formats = cases.slice(0, 7);
+const PAD = 48;
+const TOP = 16;
+
+/** Copy the symbol to a larger canvas and paint [x, y, width, height] rectangles. */
+function scene(source, paint = () => [], value = 0) {
+  const width = source.width + PAD * 2;
+  const height = source.height + TOP * 2;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let y = 0; y < source.height; y++) {
+    data.set(source.data.subarray(y * source.width * 4, (y + 1) * source.width * 4), ((y + TOP) * width + PAD) * 4);
+  }
+  const symbol = { left: PAD + 16, right: PAD + source.width - 16, top: TOP + 16, bottom: TOP + source.height - 16 };
+  for (const [x0, y0, w, h] of paint({ ...symbol, width, height })) {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) data.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+  }
+  return { data, width, height };
+}
+
+function read(image, format, profile) {
+  return decode(image, { formats: [format], binarizer: 'global', profile }).map((result) => result.text);
+}
+
+test('every postal format ignores dark clutter outside its quiet zones', () => {
+  const left = ({ left: x, top }) => [[0, top + 10, 20, 30], [30, top, 2, 2], [x - 6, top + 10, 1, 1]];
+  const right = ({ right: x, top, width }) => [[width - 20, top + 10, 20, 30], [width - 32, top, 2, 2], [x + 5, top + 10, 1, 1]];
+  const clutter = {
+    left,
+    right,
+    both: (s) => [...left(s), ...right(s)],
+    edges: ({ width, height }) => [[0, 0, 2, height], [width - 2, 0, 2, height]],
+    aboveAndBelow: ({ left: x, height }) => [[x, 0, 40, 10], [x + 10, height - 10, 40, 10]],
+  };
+  for (const [format, text] of formats) {
+    for (const [name, paint] of Object.entries(clutter)) {
+      const image = scene(rendered(text, format), paint);
+      for (const profile of [undefined, 'camera']) {
+        assert.deepEqual(read(image, format, profile), [text], `${format} ${name} ${profile}`);
+      }
+    }
+  }
+});
+
+test('every postal camera read rejects dark pixels inside a quiet zone', () => {
+  // A one-pixel gap is less than the two-module quiet zone.
+  const invalid = [
+    ({ left, top }) => [[left - 12, top, 11, 48]],
+    ({ right, top }) => [[right + 1, top, 11, 48]],
+    ({ left, top }) => [[left - 3, top + 10, 1, 1]],
+    ({ right, top }) => [[right + 2, top + 10, 1, 1]],
+  ];
+  for (const [format, text] of formats) {
+    for (const paint of invalid) {
+      assert.deepEqual(read(scene(rendered(text, format), paint), format, 'camera'), [], `${format} ${paint}`);
+    }
+  }
+});
+
+test('every postal format rejects a clipped symbol', () => {
+  for (const [format, text] of formats) {
+    const source = scene(rendered(text, format));
+    // Remove the first two bars, then the quiet zone too.
+    const clippedBars = scene(rendered(text, format), ({ left, top }) => [[left, top, 8, 48]], 255);
+    // KIX has no guard bars or check digit, so a shorter KIX symbol stays valid.
+    if (format !== 'kix') assert.deepEqual(read(clippedBars, format), [], format);
+    const start = PAD + 16;
+    const width = source.width - start;
+    const data = new Uint8ClampedArray(width * source.height * 4);
+    for (let y = 0; y < source.height; y++) {
+      const row = y * source.width * 4;
+      data.set(source.data.subarray(row + start * 4, row + source.width * 4), y * width * 4);
+    }
+    assert.deepEqual(read({ data, width, height: source.height }, format, 'camera'), [], format);
+  }
+});
+
+test('a damaged KIX symbol does not decode as a shorter fragment', () => {
+  // Remove one to three bars after the second character.
+  for (const count of [1, 2, 3]) {
+    const image = scene(rendered('123ABC', 'kix'), ({ left, top }) => [[left + 32, top, count * 4, 48]], 255);
+    assert.deepEqual(read(image, 'kix'), [], `${count} bars`);
+  }
+});
+
+test('postal reader returns each separate symbol in one image', () => {
+  const first = rendered('12345', 'postnet');
+  const second = rendered('54321', 'postnet');
+  const width = first.width + second.width;
+  const data = new Uint8ClampedArray(width * first.height * 4);
+  for (let y = 0; y < first.height; y++) {
+    data.set(first.data.subarray(y * first.width * 4, (y + 1) * first.width * 4), y * width * 4);
+    data.set(second.data.subarray(y * second.width * 4, (y + 1) * second.width * 4), (y * width + first.width) * 4);
+  }
+  assert.deepEqual(read({ data, width, height: first.height }, 'postnet'), ['12345', '54321']);
+});
+
+/**
+ * Draw one pixel for each module column and five pixel rows. The tracker rows
+ * of a four-state symbol then occupy one pixel.
+ */
+function lowResolution(text, format) {
+  const matrix = encode(text, { format });
+  const margin = 4;
+  const rows = 5;
+  const width = matrix.width + margin * 2;
+  const height = rows + margin * 2;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let y = 0; y < rows; y++) {
+    const source = Math.floor(((y + 0.5) * matrix.height) / rows);
+    for (let x = 0; x < matrix.width; x++) {
+      if (matrix.get(x, source)) data.fill(0, ((y + margin) * width + x + margin) * 4, ((y + margin) * width + x + margin) * 4 + 3);
+    }
+  }
+  return { data, width, height };
+}
+
+test('postal reader keeps tracker bars that are one pixel', () => {
+  for (const [format, text] of formats.filter(([id]) => ['rm4scc', 'kix', 'auspost', 'imb'].includes(id))) {
+    for (const profile of [undefined, 'camera']) {
+      assert.deepEqual(read(lowResolution(text, format), format, profile), [text], `${format} ${profile}`);
+    }
+  }
+});

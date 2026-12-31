@@ -753,65 +753,138 @@ function decodeIMBStates(states) {
     }
     return null;
 }
-/** Extract bars and four-state profiles from a binarized raster. */
-function classifyBars(image) {
-    if (image.width < 3 || image.height < 4 || image.width > 20000 || image.height > 20000)
-        return null;
-    const projection = [];
-    for (let x = 0; x < image.width; x++) {
-        let dark = false;
-        for (let y = 0; y < image.height; y++)
-            if (image.get(x, y)) {
-                dark = true;
-                break;
+const MAX_COMPONENTS = 20000;
+/** Collect the bounding boxes of the 8-connected dark regions. */
+function connectedBoxes(image) {
+    const parent = [];
+    const boxes = [];
+    const find = (label) => {
+        while (parent[label] !== label)
+            label = parent[label] = parent[parent[label]];
+        return label;
+    };
+    let above = [];
+    for (let y = 0; y < image.height; y++) {
+        const current = [];
+        let first = 0;
+        for (let x = 0; x < image.width; x++) {
+            if (!image.get(x, y))
+                continue;
+            const start = x;
+            while (x < image.width && image.get(x, y))
+                x++;
+            let label = -1;
+            while (first < above.length && above[first].end < start)
+                first++;
+            for (let i = first; i < above.length && above[i].start <= x; i++) {
+                const other = find(above[i].label);
+                if (label < 0)
+                    label = other;
+                else if (other !== label) {
+                    parent[other] = label;
+                    const from = boxes[other];
+                    const to = boxes[label];
+                    to.x0 = Math.min(to.x0, from.x0);
+                    to.x1 = Math.max(to.x1, from.x1);
+                    to.y0 = Math.min(to.y0, from.y0);
+                    to.y1 = Math.max(to.y1, from.y1);
+                }
             }
-        if (dark)
-            projection.push(x);
-    }
-    if (projection.length === 0)
-        return null;
-    const runs = [];
-    let start = projection[0];
-    let previous = start;
-    for (let i = 1; i < projection.length; i++) {
-        const x = projection[i];
-        if (x !== previous + 1) {
-            runs.push({ start, end: previous + 1 });
-            start = x;
+            if (label < 0) {
+                label = parent.length;
+                // Very noisy rasters are not clean enough to segment.
+                if (label > MAX_COMPONENTS * 10)
+                    return null;
+                parent.push(label);
+                boxes.push({ x0: start, x1: x, y0: y, y1: y + 1 });
+            }
+            else {
+                const box = boxes[label];
+                box.x0 = Math.min(box.x0, start);
+                box.x1 = Math.max(box.x1, x);
+                box.y1 = y + 1;
+            }
+            current.push({ start, end: x, label });
         }
-        previous = x;
+        above = current;
     }
-    runs.push({ start, end: previous + 1 });
+    // Keep single pixels because a low-resolution tracker bar can be one pixel.
+    // The candidate grouping separates these bars from isolated noise.
+    const result = boxes.filter((_, label) => parent[label] === label);
+    return result.length > MAX_COMPONENTS ? null : result;
+}
+function similarWidth(a, b) {
+    return Math.max(a, b) <= Math.min(a, b) * 1.5 + 1;
+}
+/** Decide whether two dark regions belong to the same symbol candidate. */
+function sameCandidate(a, b) {
+    const aWidth = a.x1 - a.x0;
+    const bWidth = b.x1 - b.x0;
+    const width = Math.min(aWidth, bWidth);
+    const gap = Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1);
+    const overlap = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+    // Pieces of one broken bar share columns.
+    if (gap < 0)
+        return similarWidth(aWidth, bWidth) && -overlap <= width;
+    if (overlap <= 0)
+        return false;
+    const barLike = similarWidth(aWidth, bWidth)
+        && Math.max(a.y1 - a.y0, b.y1 - b.y0) <= Math.min(a.y1 - a.y0, b.y1 - b.y0) * 5;
+    // Any dark region inside the two-module quiet zone is part of the candidate.
+    return gap < width * (barLike ? 3 : 2);
+}
+/** Group dark regions into spatially separate symbol candidates. */
+function groupBoxes(boxes) {
+    boxes.sort((a, b) => a.x0 - b.x0 || a.y0 - b.y0);
+    const parent = boxes.map((_, index) => index);
+    const find = (index) => {
+        while (parent[index] !== index)
+            index = parent[index] = parent[parent[index]];
+        return index;
+    };
+    for (let i = 0; i < boxes.length; i++) {
+        const a = boxes[i];
+        const reach = a.x1 + (a.x1 - a.x0) * 3;
+        for (let j = i + 1; j < boxes.length && boxes[j].x0 < reach; j++) {
+            if (sameCandidate(a, boxes[j]))
+                parent[find(j)] = find(i);
+        }
+    }
+    const groups = new Map();
+    boxes.forEach((box, index) => {
+        const root = find(index);
+        const group = groups.get(root);
+        if (group)
+            group.push(box);
+        else
+            groups.set(root, [box]);
+    });
+    return [...groups.values()];
+}
+/** Extract bars and four-state profiles from one symbol candidate. */
+function classifyBars(group) {
+    // The group is sorted by x0. Regions that share or touch columns form one bar.
+    const runs = [];
+    for (const box of group) {
+        const run = runs[runs.length - 1];
+        if (run && box.x0 <= run.x1) {
+            run.x1 = Math.max(run.x1, box.x1);
+            run.y0 = Math.min(run.y0, box.y0);
+            run.y1 = Math.max(run.y1, box.y1);
+        }
+        else
+            runs.push({ ...box });
+    }
     if (runs.length < 5)
         return null;
-    const widths = runs.map((run) => run.end - run.start).sort((a, b) => a - b);
+    const widths = runs.map((run) => run.x1 - run.x0).sort((a, b) => a - b);
     const unit = widths[widths.length >> 1];
-    if (!Number.isFinite(unit) || unit <= 0)
-        return null;
-    const barBounds = [];
-    let minY = image.height;
+    let minY = Infinity;
     let maxY = 0;
     for (const run of runs) {
-        let top = image.height;
-        let bottom = 0;
-        for (let x = run.start; x < run.end; x++) {
-            for (let y = 0; y < image.height; y++) {
-                if (!image.get(x, y))
-                    continue;
-                if (y < top)
-                    top = y;
-                if (y + 1 > bottom)
-                    bottom = y + 1;
-            }
-        }
-        if (top === image.height)
-            return null;
-        minY = Math.min(minY, top);
-        maxY = Math.max(maxY, bottom);
-        barBounds.push({ top, bottom });
+        minY = Math.min(minY, run.y0);
+        maxY = Math.max(maxY, run.y1);
     }
-    if (maxY <= minY)
-        return null;
     // Renderers are free to choose a horizontal module width and a different
     // vertical bar height (BWIPP, for example, uses a 1.75:1 ratio). Infer the
     // vertical module from the observed symbol extent instead of reusing the
@@ -821,7 +894,7 @@ function classifyBars(image) {
     const verticalUnit = (maxY - minY) / 8;
     const states = [];
     const profiles = [...STATE_PROFILES, POSTAL_HALF_TOP, POSTAL_HALF_BOTTOM];
-    for (const { top, bottom } of barBounds) {
+    for (const { y0: top, y1: bottom } of runs) {
         let best = -1;
         let bestScore = Infinity;
         for (let state = 0; state < profiles.length; state++) {
@@ -838,7 +911,33 @@ function classifyBars(image) {
             return null;
         states.push(best);
     }
-    return { states, unit, bounds: { x: runs[0].start, y: minY, width: runs[runs.length - 1].end - runs[0].start, height: maxY - minY } };
+    const bounds = { x0: runs[0].x0, x1: runs[runs.length - 1].x1, y0: minY, y1: maxY };
+    return { states, unit, bounds, members: new Set(group) };
+}
+/** Require two light modules on both sides of the candidate, inside the image. */
+function hasQuietZones(image, { bounds, unit }) {
+    const margin = unit * 2;
+    if (bounds.x0 < margin || image.width - bounds.x1 < margin)
+        return false;
+    for (let y = bounds.y0; y < bounds.y1; y++) {
+        for (let offset = 0; offset < margin; offset++) {
+            if (image.get(bounds.x0 - 1 - offset, y) || image.get(bounds.x1 + offset, y))
+                return false;
+        }
+    }
+    return true;
+}
+/**
+ * KIX has no guard bars and no check digit. A damaged symbol can separate into
+ * fragments, so reject a candidate that has another bar near it.
+ */
+function hasNearbyBar(boxes, { bounds, unit, members }) {
+    const height = bounds.y1 - bounds.y0;
+    return boxes.some((box) => !members.has(box)
+        && similarWidth(box.x1 - box.x0, unit)
+        && box.y0 >= bounds.y0 - unit && box.y1 <= bounds.y1 + unit
+        && (box.y1 - box.y0) * 5 >= height
+        && Math.max(box.x0 - bounds.x1, bounds.x0 - box.x1) < unit * 8);
 }
 function canonicalFormat(value) {
     const name = String(value).toLowerCase();
@@ -846,17 +945,26 @@ function canonicalFormat(value) {
 }
 /** Decode a postal raster, returning only structurally complete symbols. */
 export function decodePostal(image, options = {}) {
-    const bars = classifyBars(image);
-    if (!bars)
+    if (image.width < 3 || image.height < 4 || image.width > 20000 || image.height > 20000)
+        return [];
+    const boxes = connectedBoxes(image);
+    if (!boxes)
         return [];
     const requested = options.formats?.map(canonicalFormat).filter((format) => format !== null);
     const formats = options.formats ? [...new Set(requested)] : POSTAL_FORMATS;
-    if (options.profile === 'camera') {
-        const leftQuiet = bars.bounds.x >= bars.unit * 2;
-        const rightQuiet = image.width - (bars.bounds.x + bars.bounds.width) >= bars.unit * 2;
-        if (!leftQuiet || !rightQuiet)
-            return [];
+    const results = [];
+    for (const group of groupBoxes(boxes)) {
+        const bars = classifyBars(group);
+        if (!bars || (options.profile === 'camera' && !hasQuietZones(image, bars)))
+            continue;
+        for (const result of decodeCandidate(bars, boxes, formats, options)) {
+            if (!results.some((item) => item.format === result.format && item.text === result.text))
+                results.push(result);
+        }
     }
+    return results;
+}
+function decodeCandidate(bars, boxes, formats, options) {
     const candidates = [];
     const orientations = [bars.states, [...bars.states].reverse()];
     for (const states of orientations) {
@@ -869,14 +977,14 @@ export function decodePostal(image, options = {}) {
             else if (format === 'rm4scc')
                 result = decodeRMStates(states);
             else if (format === 'kix')
-                result = decodeKIXStates(states);
+                result = hasNearbyBar(boxes, bars) ? null : decodeKIXStates(states);
             else if (format === 'auspost')
                 result = decodeAustraliaStates(states, options);
             else if (format === 'japanpost')
                 result = decodeJapanStates(states);
             else if (format === 'imb')
                 result = decodeIMBStates(states);
-            if (result && !candidates.some((item) => item.format === result?.format && item.text === result?.text))
+            if (result)
                 candidates.push(result);
         }
         // KIX and IMb have no directional guard. Once the native orientation has
