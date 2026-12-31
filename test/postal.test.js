@@ -184,6 +184,33 @@ test('postal reader returns each separate symbol in one image', () => {
   assert.deepEqual(read({ data, width, height: first.height }, 'postnet'), ['12345', '54321']);
 });
 
+test('every postal format reads bars that a horizontal scratch breaks', () => {
+  // The bars are 16 pixels high. Each scratch is taller than a bar is wide.
+  // The scratches keep both ends of each bar.
+  for (const [format, text] of formats) {
+    for (const height of [3, 4]) {
+      for (const top of [1, 16 - height - 1]) {
+        const image = scene(rendered(text, format), ({ top: y, width }) => [[0, y + top, width, height]], 255);
+        for (const profile of [undefined, 'camera']) {
+          assert.deepEqual(read(image, format, profile), [text], `${format} ${top} ${height} ${profile}`);
+        }
+      }
+    }
+  }
+});
+
+test('postal reader keeps symbols separate when one is above the other', () => {
+  const first = encode('12345', { format: 'postnet' });
+  const second = encode('54321', { format: 'postnet' });
+  const options = { scale: 2, margin: 2 };
+  const images = [toImageData(first, options), toImageData(second, options)];
+  const data = new Uint8ClampedArray(images[0].data.length + images[1].data.length);
+  data.set(images[0].data);
+  data.set(images[1].data, images[0].data.length);
+  const image = { data, width: images[0].width, height: images[0].height + images[1].height };
+  assert.deepEqual(read(image, 'postnet').sort(), ['12345', '54321']);
+});
+
 /**
  * Draw one pixel for each module column and five pixel rows. The tracker rows
  * of a four-state symbol then occupy one pixel.
