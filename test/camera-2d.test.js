@@ -27,6 +27,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { decode, encode, listFormats, toImageData } from '../src/index.js';
 
@@ -100,6 +101,15 @@ test('the strip review contains each readable 2D and multi-row DataBar format', 
     .filter((format) => format.canRead && (format.kind === '2D' || /^gs1databar-/.test(format.id)))
     .map((format) => format.id);
   assert.deepEqual([...Object.keys(LOCATING), ...Object.keys(ISOLATED)].sort(), expected.sort());
+});
+
+test('the camera guide gives the review result for each format', () => {
+  const guide = readFileSync(new URL('../docs/guides/camera-reading.md', import.meta.url), 'utf8');
+  const rows = [...guide.matchAll(/^\| `([^`]+)` \| (Finds the symbol|Needs an isolated symbol) \|$/gm)];
+  assert.deepEqual(rows.map(([, format, result]) => [format, result]), [
+    ...Object.keys(LOCATING).map((format) => [format, 'Finds the symbol']),
+    ...Object.keys(ISOLATED).map((format) => [format, 'Needs an isolated symbol']),
+  ]);
 });
 
 for (const [format, [value, text = value]] of Object.entries(LOCATING)) {
