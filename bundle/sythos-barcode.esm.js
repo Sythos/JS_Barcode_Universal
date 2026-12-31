@@ -6379,6 +6379,38 @@ function decodeFromStartPattern(row, options, findStarts, decodeAt) {
             from++;
     }
 }
+/** Longest run of one colour in `[from, to)`. */
+function widestRun(row, from, to) {
+    let widest = 0;
+    let run = 0;
+    for (let i = from; i < to; i++) {
+        run = i > from && row[i] === row[i - 1] ? run + 1 : 1;
+        if (run > widest)
+            widest = run;
+    }
+    return widest;
+}
+/**
+ * `decodeFromStartPattern` for symbols with wide elements. Such an element can
+ * be as wide as the minimum quiet zone. In the camera profile the leading light
+ * run must thus be wider than each element, or a fragment that starts after a
+ * wide space reads as a symbol.
+ */
+function decodeSeparatedSymbol(row, options, findStarts, decodeAt) {
+    return decodeFromStartPattern(row, options, findStarts, (start) => {
+        const result = decodeAt(start);
+        if (!result || options.profile !== 'camera')
+            return result;
+        const { span } = result;
+        let from = span.start;
+        while (from > 0 && row[from - 1] === 0)
+            from--;
+        if (from === 0)
+            return result;
+        const widest = widestRun(row, span.start, span.end);
+        return span.start - from > widest + span.moduleWidth / 2 ? result : null;
+    });
+}
 /** Span of a symbol that has no supplement. */
 function symbolSpan(start, end, moduleWidth) {
     return { start, end, parentEnd: end, moduleWidth };
@@ -6773,20 +6805,32 @@ function finalizeCode11(encoded, requested) {
  * @returns {{format:'code11', text:string}|null}
  */
 function decodeCode11(row, options = {}) {
+    return withoutSpan(decodeCode11Symbol(row, options));
+}
+/** Find the first Code 11 start character at or after `from`. */
+function findCode11Starts(row, from) {
     const counters = new Array(5).fill(0);
-    let start = null;
-    for (let i = 0; i < row.length; i++) {
+    for (let i = from; i < row.length; i++) {
         if (row[i] !== 1 || (i > 0 && row[i - 1] === 1))
             continue;
         if (!recordPattern(row, i, counters))
             continue;
         if (toNarrowWidePattern(counters, 2) === CODE11_START_BITS) {
-            start = { position: i, end: i + counterTotal(counters), scale: counterTotal(counters) / 9 };
-            break;
+            return [{
+                    start: i,
+                    end: i + counterTotal(counters),
+                    scale: counterTotal(counters) / 9,
+                    moduleWidth: narrowWidth(counters, CODE11_START_BITS),
+                }];
         }
     }
-    if (!start)
-        return null;
+    return [];
+}
+function decodeCode11Symbol(row, options = {}) {
+    return decodeSeparatedSymbol(row, options, (from) => findCode11Starts(row, from), (start) => decodeCode11At(row, start, options));
+}
+function decodeCode11At(row, start, options) {
+    const counters = new Array(5).fill(0);
     let offset = start.end;
     while (offset < row.length && row[offset] === 0)
         offset++;
@@ -6807,7 +6851,9 @@ function decodeCode11(row, options = {}) {
                 return null;
             }
             const text = finalizeCode11(encoded, options.checkDigit);
-            return text == null ? null : { format: 'code11', text };
+            return text == null
+                ? null
+                : { format: 'code11', text, span: symbolSpan(start.start, stopEnd, start.moduleWidth) };
         }
         let character = null;
         for (const expectedWide of [1, 2]) {
@@ -6859,9 +6905,15 @@ function finalizeMSI(encoded, requested) {
  * @returns {{format:'msi', text:string}|null}
  */
 function decodeMSI(row, options = {}) {
-    const start = findGuard(row, 0, [2, 1], false);
-    if (!start)
-        return null;
+    return withoutSpan(decodeMSISymbol(row, options));
+}
+function decodeMSISymbol(row, options = {}) {
+    return decodeSeparatedSymbol(row, options, (from) => {
+        const found = findGuard(row, from, [2, 1], false);
+        return found ? [found] : [];
+    }, (start) => decodeMSIAt(row, start, options));
+}
+function decodeMSIAt(row, start, options) {
     const scale = (start.end - start.start) / 3;
     if (!(scale >= 1))
         return null;
@@ -6883,7 +6935,9 @@ function decodeMSI(row, options = {}) {
                     return null;
                 }
                 const text = finalizeMSI(encoded, options.checkDigit);
-                return text == null ? null : { format: 'msi', text };
+                return text == null
+                    ? null
+                    : { format: 'msi', text, span: symbolSpan(start.start, stop.end, scale) };
             }
         }
         let nibble = '';
@@ -7259,10 +7313,16 @@ function decodeCode93At(row, start, startRuns, options) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeITF(row) {
-    const start = findGuard(row, 0, [1, 1, 1, 1], false);
-    if (!start)
-        return null;
+function decodeITF(row, options = {}) {
+    return decodeITFFrom(row, options, (start) => decodeITFAt(row, start));
+}
+function decodeITFFrom(row, options, decodeAt) {
+    return decodeSeparatedSymbol(row, options, (from) => {
+        const found = findGuard(row, from, [1, 1, 1, 1], false);
+        return found ? [found] : [];
+    }, decodeAt);
+}
+function decodeITFAt(row, start) {
     const startScale = (start.end - start.start) / 4;
     let offset = start.end;
     const digits = [];
@@ -7315,7 +7375,7 @@ function decodeITF(row) {
         nextDark++;
     if (nextDark !== row.length && nextDark - stopEnd < Math.max(3, Math.ceil(startScale * 3)))
         return null;
-    return { format: 'itf', text: digits.join('') };
+    return { format: 'itf', text: digits.join(''), span: symbolSpan(start.start, stopEnd, startScale) };
 }
 /**
  * ITF-6: the JIS X 0502 add-on for ITF-14/ITF-16. Same symbology as ITF,
@@ -7327,13 +7387,15 @@ function decodeITF(row) {
  * @param {Uint8Array} row
  * @returns {{format:'itf6',text:string}|null}
  */
-function decodeITF6(row) {
-    const result = decodeITF(row);
-    if (!result || result.text.length !== 6)
-        return null;
-    if (ean13CheckDigit(result.text.slice(0, 5)) !== Number(result.text[5]))
-        return null;
-    return { format: 'itf6', text: result.text };
+function decodeITF6(row, options = {}) {
+    return decodeITFFrom(row, options, (start) => {
+        const result = decodeITFAt(row, start);
+        if (!result || result.text.length !== 6)
+            return null;
+        if (ean13CheckDigit(result.text.slice(0, 5)) !== Number(result.text[5]))
+            return null;
+        return { ...result, format: 'itf6' };
+    });
 }
 /* ------------------------------------------------------------------ *
  * Code 25 family
@@ -7394,9 +7456,9 @@ function matchCode25(row, start, pattern, preferredRatio, threshold = 0.38, rati
  * accepted match instead of the best-scoring one across the whole row,
  * which is the correct guard in a clean, quiet-zone-delimited symbol.
  */
-function findCode25Start(row, startPattern, preferLeftmost = false, threshold = 0.38) {
+function findCode25Start(row, startPattern, preferLeftmost = false, threshold = 0.38, from = 0) {
     let best = null;
-    for (let offset = 0; offset < row.length; offset++) {
+    for (let offset = from; offset < row.length; offset++) {
         if (row[offset] !== 1 || (offset > 0 && row[offset - 1] === 1))
             continue;
         const found = matchCode25(row, offset, startPattern, undefined, threshold);
@@ -7411,7 +7473,8 @@ function findCode25Start(row, startPattern, preferLeftmost = false, threshold = 
     return best;
 }
 /**
- * Decode a Code 25/Industrial 2 of 5/IATA 2 of 5 scanline.
+ * Decode a Code 25/Industrial 2 of 5/IATA 2 of 5 scanline. The camera profile
+ * tries each start candidate from the left.
  *
  * Standard 2 of 5 and Industrial 2 of 5 intentionally share the canonical
  * industrial frame in this SDK; the public variant labels remain explicit so
@@ -7423,6 +7486,14 @@ function findCode25Start(row, startPattern, preferLeftmost = false, threshold = 
  * @returns {{format:'industrial2of5'|'iata2of5'|'datalogic2of5'|'matrix2of5',text:string,checkDigit:boolean}|null}
  */
 function decodeCode25Variant(row, variant, options = {}) {
+    const startPattern = CODE25_VARIANTS[variant].start;
+    const leftmost = variant === 'datalogic' || options.profile === 'camera';
+    return decodeSeparatedSymbol(row, options, (from) => {
+        const found = findCode25Start(row, startPattern, leftmost, 0.38, from);
+        return found ? [found] : [];
+    }, (start) => decodeCode25At(row, variant, start, options));
+}
+function decodeCode25At(row, variant, start, options) {
     const profile = CODE25_VARIANTS[variant];
     const digitPatterns = profile.digitPatterns;
     // The Data Logic digit grammar is shorter and less self-checking than the
@@ -7432,9 +7503,6 @@ function decodeCode25Variant(row, variant, options = {}) {
     const threshold = 0.38;
     const isWidthModulated = variant === 'datalogic' || variant === 'matrix';
     const ratioCandidates = isWidthModulated ? CODE25_DATALOGIC_RATIO_CANDIDATES : CODE25_RATIO_CANDIDATES;
-    const start = findCode25Start(row, profile.start, variant === 'datalogic', threshold);
-    if (!start)
-        return null;
     let offset = start.end;
     let digits = '';
     let stop = null;
@@ -7536,35 +7604,38 @@ function decodeCode25Variant(row, variant, options = {}) {
         digits = body;
         checkDigit = true;
     }
+    const startModules = code25Widths(profile.start, start.ratio)
+        .reduce((sum, width) => sum + width, 0);
     return {
         format: profile.id,
         text: digits,
         checkDigit,
+        span: symbolSpan(start.start, stopEnd, (start.end - start.start) / startModules),
     };
 }
 /** Decode the canonical Standard/Industrial 2 of 5 frame. */
 function decodeIndustrial2of5(row, options = {}) {
-    return decodeCode25Variant(row, 'industrial', options);
+    return withoutSpan(decodeCode25Variant(row, 'industrial', options));
 }
 /** Decode IATA 2 of 5 with its shorter guard frame. */
 function decodeIATA2of5(row, options = {}) {
-    return decodeCode25Variant(row, 'iata', options);
+    return withoutSpan(decodeCode25Variant(row, 'iata', options));
 }
 /** Decode Code 2 of 5 Data Logic (also known as China Post). */
 function decodeDataLogic2of5(row, options = {}) {
-    return decodeCode25Variant(row, 'datalogic', options);
+    return withoutSpan(decodeCode25Variant(row, 'datalogic', options));
 }
 /** Decode Matrix 2 of 5. */
 function decodeMatrix2of5(row, options = {}) {
-    return decodeCode25Variant(row, 'matrix', options);
+    return withoutSpan(decodeCode25Variant(row, 'matrix', options));
 }
 /** Decode the canonical Standard 2 of 5 frame. */
 function decodeStandard2of5(row, options = {}) {
-    return decodeCode25Variant(row, 'standard', options);
+    return withoutSpan(decodeCode25Variant(row, 'standard', options));
 }
 /** Decode any Code 25 family frame using the canonical Standard profile. */
 function decodeCode25(row, options = {}) {
-    return decodeCode25Variant(row, 'standard', options);
+    return withoutSpan(decodeCode25Variant(row, 'standard', options));
 }
 /* ------------------------------------------------------------------ *
  * FIM (USPS Facing Identification Mark)
@@ -7583,16 +7654,54 @@ const FIM_RUNS = Object.fromEntries(Object.entries(FIM_PATTERNS).map(([type, bit
     return [type, runs.map((run) => run.width)];
 }));
 /**
+ * Check one side of a FIM. The unit-scaled requirement alone is easy for noise
+ * to satisfy, so an absolute pixel floor applies too. A Code 128 symbol holds
+ * the FIM patterns between spaces of three or four modules. A light run of that
+ * size is thus clear only before a dark area that is no bar of a linear symbol:
+ * one that is wider than four modules or that reaches the image edge.
+ */
+function hasFIMClearZone(row, from, step, unit) {
+    const minimum = Math.max(8, Math.ceil(unit * 3));
+    const widestSpace = unit * 4.5;
+    let i = from;
+    let light = 0;
+    while (i >= 0 && i < row.length && row[i] === 0) {
+        light++;
+        i += step;
+    }
+    if (i < 0)
+        return from < 0 || light >= minimum;
+    if (i >= row.length)
+        return true;
+    if (light < minimum)
+        return false;
+    if (light > widestSpace)
+        return true;
+    let dark = 0;
+    while (i >= 0 && i < row.length && row[i] === 1) {
+        dark++;
+        i += step;
+    }
+    return i < 0 || i >= row.length || dark > widestSpace;
+}
+/**
  * Decode a FIM scanline. Every pattern starts and ends with a bar and is a
  * palindrome, so there is no reversed-read ambiguity between the five types;
  * the only risk is a false match against unrelated content, which the
- * leading/trailing quiet-zone check below guards against.
+ * leading/trailing quiet-zone check guards against.
  *
  * @param {Uint8Array} row
  * @returns {{format:'fim',text:'A'|'B'|'C'|'D'|'E'}|null}
  */
 function decodeFIM(row) {
-    let best = null;
+    return withoutSpan(decodeFIMSymbol(row));
+}
+/**
+ * The default profile examines only the match with the best score. The camera
+ * profile continues until a match has its quiet zones.
+ */
+function decodeFIMSymbol(row, options = {}) {
+    const matches = [];
     for (let offset = 0; offset < row.length; offset++) {
         if (row[offset] !== 1 || (offset > 0 && row[offset - 1] === 1))
             continue;
@@ -7606,40 +7715,30 @@ function decodeFIM(row) {
             const totalModules = runs.reduce((sum, width) => sum + width, 0);
             const totalPixels = counters.reduce((sum, width) => sum + width, 0);
             const unit = totalPixels / totalModules;
-            const end = offset + totalPixels;
-            if (!best || score < best.score)
-                best = { offset, end, type, score, unit };
+            matches.push({ offset, end: offset + totalPixels, type, score, unit });
         }
     }
-    if (!best)
-        return null;
-    // The unit-scaled requirement alone is easy for noise to satisfy (a tiny
-    // self-inferred unit only demands a tiny quiet zone), so an absolute pixel
-    // floor is required in addition to it. Real FIM clear zones are generous.
-    const quietZone = Math.max(8, Math.ceil(best.unit * 3));
-    let before = best.offset;
-    let scanned = 0;
-    while (before > 0 && row[before - 1] === 0 && scanned < quietZone) {
-        before--;
-        scanned++;
+    // The sort is stable, so the leftmost match comes first at an equal score.
+    matches.sort((a, b) => a.score - b.score);
+    const camera = options.profile === 'camera';
+    for (const match of camera ? matches : matches.slice(0, 1)) {
+        if (!hasFIMClearZone(row, match.offset - 1, -1, match.unit) ||
+            !hasFIMClearZone(row, match.end, 1, match.unit))
+            continue;
+        const span = symbolSpan(match.offset, match.end, match.unit);
+        if (camera && !hasQuietZones(row, span))
+            continue;
+        return { format: 'fim', text: match.type, span };
     }
-    if (best.offset > 0 && scanned < quietZone)
-        return null;
-    let after = best.end;
-    scanned = 0;
-    while (after < row.length && row[after] === 0 && scanned < quietZone) {
-        after++;
-        scanned++;
-    }
-    if (after < row.length && scanned < quietZone)
-        return null;
-    return { format: 'fim', text: best.type };
+    return null;
 }
 /* ------------------------------------------------------------------ *
  * Plessey Code
  * ------------------------------------------------------------------ */
 const PLESSEY_RATIO = 3;
 const PLESSEY_THRESHOLD = 0.15;
+/** Sum of PLESSEY_START's module widths at the fixed 3:1 ratio. */
+const PLESSEY_START_MODULES = 16;
 /** Sum of PLESSEY_STOP's module widths at the fixed 3:1 ratio. */
 const PLESSEY_STOP_MODULES = 19;
 /** @returns {{end:number, score:number}|null} */
@@ -7665,18 +7764,23 @@ function matchPlesseyRun(row, offset, pattern, threshold) {
  * @returns {{format:'plessey',text:string,checkDigit:true}|null}
  */
 function decodePlessey(row) {
-    let start = null;
-    for (let offset = 0; offset < row.length; offset++) {
+    return withoutSpan(decodePlesseySymbol(row));
+}
+/** Find the first Plessey start guard at or after `from`. */
+function findPlesseyStarts(row, from) {
+    for (let offset = from; offset < row.length; offset++) {
         if (row[offset] !== 1 || (offset > 0 && row[offset - 1] === 1))
             continue;
         const found = matchPlesseyRun(row, offset, PLESSEY_START, PLESSEY_THRESHOLD);
-        if (found) {
-            start = { offset, ...found };
-            break;
-        }
+        if (found)
+            return [{ start: offset, end: found.end }];
     }
-    if (!start)
-        return null;
+    return [];
+}
+function decodePlesseySymbol(row, options = {}) {
+    return decodeSeparatedSymbol(row, options, (from) => findPlesseyStarts(row, from), (start) => decodePlesseyAt(row, start, options));
+}
+function decodePlesseyAt(row, start, options) {
     let offset = start.end;
     const digits = [];
     for (let count = 0; count < PLESSEY_MAX_DIGITS + 2; count++) {
@@ -7714,8 +7818,17 @@ function decodePlessey(row) {
     const [expectedC1, expectedC2] = plesseyCheckDigits(data);
     if (c1 !== expectedC1 || c2 !== expectedC2)
         return null;
+    // The camera profile applies the same minimum before the start guard.
+    if (options.profile === 'camera') {
+        let previousDark = start.start - 1;
+        while (previousDark >= 0 && row[previousDark] === 0)
+            previousDark--;
+        if (previousDark >= 0 && start.start - 1 - previousDark < quietZone)
+            return null;
+    }
     const text = data.map((d) => d.toString(16).toUpperCase()).join('');
-    return { format: 'plessey', text, checkDigit: true };
+    const span = symbolSpan(start.start, stop.end, (start.end - start.start) / PLESSEY_START_MODULES);
+    return { format: 'plessey', text, checkDigit: true, span };
 }
 /* ------------------------------------------------------------------ *
  * Codabar
@@ -7796,8 +7909,8 @@ const DECODERS = [
     ['ean8', decodeEAN8],
     ['upce', decodeUPCE],
     ['code128', decodeCode128],
-    ['code11', decodeCode11],
-    ['msi', decodeMSI],
+    ['code11', decodeCode11Symbol],
+    ['msi', decodeMSISymbol],
     ['telepen', decodeTelepen],
     ['telepennumeric', (row, options = {}) => decodeTelepen(row, { ...options, numeric: true })],
     ['gs1databar14', decodeDataBar14Scanline],
@@ -7805,12 +7918,12 @@ const DECODERS = [
     ['pzn', decodePZNSymbol],
     ['code39', decodeCode39],
     ['code93', decodeCode93],
-    ['industrial2of5', decodeIndustrial2of5],
-    ['iata2of5', decodeIATA2of5],
-    ['datalogic2of5', decodeDataLogic2of5],
-    ['matrix2of5', decodeMatrix2of5],
-    ['fim', decodeFIM],
-    ['plessey', decodePlessey],
+    ['industrial2of5', (row, options) => decodeCode25Variant(row, 'industrial', options)],
+    ['iata2of5', (row, options) => decodeCode25Variant(row, 'iata', options)],
+    ['datalogic2of5', (row, options) => decodeCode25Variant(row, 'datalogic', options)],
+    ['matrix2of5', (row, options) => decodeCode25Variant(row, 'matrix', options)],
+    ['fim', decodeFIMSymbol],
+    ['plessey', decodePlesseySymbol],
     ['itf', decodeITF],
     ['itf6', decodeITF6],
     ['codabar', decodeCodabar],
@@ -7892,9 +8005,11 @@ function checksumStatus(format, options, result = null) {
         format === 'code93' || format === 'code128' || format === 'gs1128' ||
         format === 'gs1databar14')
         return true;
-    if (format === 'code11' || format === 'msi' || format === 'code39') {
+    if (format === 'code11' || format === 'msi') {
         return options.profile === 'camera' || options.checkDigit === true ? true : null;
     }
+    if (format === 'code39')
+        return options.checkDigit === true ? true : null;
     if (format === 'code32' || format === 'pzn' || format === 'itf6' || format === 'plessey')
         return true;
     if (format === 'industrial2of5' || format === 'iata2of5' || format === 'datalogic2of5'
