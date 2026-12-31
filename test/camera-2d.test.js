@@ -78,6 +78,17 @@ function image(format, value, { left = 0, right = 0 } = {}) {
   return result;
 }
 
+// Remove the columns of the strips. The pixels of the symbol do not change.
+function crop(source, { left = 0, right = 0 }) {
+  const width = source.width - left - right;
+  const data = new Uint8ClampedArray(width * source.height * 4);
+  for (let y = 0; y < source.height; y++) {
+    const start = (y * source.width + left) * 4;
+    data.set(source.data.subarray(start, start + width * 4), y * width * 4);
+  }
+  return { data, width, height: source.height };
+}
+
 function texts(format, source, profile) {
   return decode(source, { formats: [format], profile, binarizer: 'global' }).map((result) => result.text);
 }
@@ -106,7 +117,10 @@ for (const [format, [value, text = value]] of Object.entries(ISOLATED)) {
     for (const profile of [undefined, 'camera']) {
       assert.deepEqual(texts(format, image(format, value), profile), [text], `${profile}`);
       for (const edges of EDGES) {
-        assert.deepEqual(texts(format, image(format, value, edges), profile), [], `${profile} ${JSON.stringify(edges)}`);
+        const source = image(format, value, edges);
+        assert.deepEqual(texts(format, source, profile), [], `${profile} ${JSON.stringify(edges)}`);
+        // The strips are the only cause: the same pixels without them are read.
+        assert.deepEqual(texts(format, crop(source, edges), profile), [text], `${profile} ${JSON.stringify(edges)} cropped`);
       }
     }
   });
