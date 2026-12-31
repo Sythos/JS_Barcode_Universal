@@ -86,9 +86,13 @@ the stricter profile:
 const hits = decode(cameraFrame, { formats: ['dxfilmedge'], profile: 'camera' });
 ```
 
-The camera profile requires a measurable quiet zone on both sides of the
-symbol, the same requirement as this SDK's other height/track-coded
-formats.
+The reader finds the two tracks in the image and measures the symbol from
+them. A dark object that is apart from the symbol has no effect. A dark
+object that touches a track can prevent the read. The two tracks must touch
+each other and must have the same height.
+
+The camera profile requires a light margin on both sides of the symbol.
+The width of each margin is two track heights.
 
 ## Verification and licensing boundary
 
