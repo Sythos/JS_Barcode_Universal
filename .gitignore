@@ -85,6 +85,7 @@ test/*
 !test/jabcode.test.js
 !test/payloads.test.js
 !test/bundle.test.js
+!test/create-example.test.js
 !test/aztec-decoder.test.js
 !test/aztec-tables.test.js
 !test/aztecrune.blackbox.test.js
