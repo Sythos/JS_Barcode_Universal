@@ -72,22 +72,30 @@ export type Code16KDecodeOptions = {
   rows?: number;
 };
 
-/** Return the canonical mode number used by the first symbol character. */
+/**
+ * Return the canonical mode number used by the first symbol character.
+ *
+ * A GS1 request selects mode 3 or 4 for an omitted mode, B or C. It agrees
+ * with the numeric modes 3 and 4. Mode A and the numeric modes 0, 1 and 2
+ * have no GS1 meaning, so they conflict with the request.
+ *
+ * @throws {EncodeError} If the mode is invalid or conflicts with the GS1 request.
+ */
 export function code16kModeNumber(
   mode: Code16KMode | Code16KModeName | undefined,
   gs1 = false,
 ): Code16KMode {
   if (mode === undefined) return gs1 ? 3 : 1;
-  if (typeof mode === 'string') {
-    if (mode === 'A') return 0;
-    if (mode === 'B') return gs1 ? 3 : 1;
-    if (mode === 'C') return gs1 ? 4 : 2;
+  if (mode === 'B') return gs1 ? 3 : 1;
+  if (mode === 'C') return gs1 ? 4 : 2;
+  const resolved = mode === 'A' ? 0 : mode;
+  if (!Number.isInteger(resolved) || resolved < 0 || resolved > 6) {
     throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
   }
-  if (!Number.isInteger(mode) || mode < 0 || mode > 6) {
-    throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
+  if (gs1 && resolved < 3) {
+    throw new EncodeError(`Code 16K: mode ${mode} does not support GS1 data; use mode B, C, 3 or 4`);
   }
-  return mode as Code16KMode;
+  return resolved;
 }
 
 /** Resolve the initial Code 128 set and whether the first data value is FNC1. */
