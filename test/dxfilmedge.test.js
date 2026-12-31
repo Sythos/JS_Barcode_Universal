@@ -107,3 +107,124 @@ test('DX Film Edge rejects unrelated procedural raster without false positives',
     assert.deepEqual(result, [], `noise seed ${seed}`);
   }
 });
+
+/** Return a copy of an image with one filled rectangle of the given grey level. */
+function paint(image, x0, y0, width, height, level = 0) {
+  const data = new Uint8ClampedArray(image.data);
+  for (let y = y0; y < y0 + height; y++) {
+    for (let x = x0; x < x0 + width; x++) data.set([level, level, level, 255], (y * image.width + x) * 4);
+  }
+  return { data, width: image.width, height: image.height };
+}
+
+/** Return a copy of an image with the rows `[top, bottom)` moved down on a light gap. */
+function moveDown(image, top, bottom, offset) {
+  const data = new Uint8ClampedArray(image.data);
+  const stride = image.width * 4;
+  data.fill(255, top * stride, (top + offset) * stride);
+  data.set(image.data.subarray(top * stride, bottom * stride), (top + offset) * stride);
+  return { data, width: image.width, height: image.height };
+}
+
+/** Return the pixel bounds of the dark pixels in a clean render. */
+function darkBounds(image) {
+  let left = image.width, right = 0, top = image.height, bottom = 0;
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      if (image.data[(y * image.width + x) * 4] < 128) {
+        left = Math.min(left, x); right = Math.max(right, x + 1);
+        top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+      }
+    }
+  }
+  return { left, right, top, bottom };
+}
+
+const CLUTTER_FIELDS = [
+  { productCode: 79, generation: 7 },
+  { productCode: 50, generation: 8, frameNumber: 63, halfFrame: true },
+];
+
+function readFields(image, profile) {
+  return decode(image, { formats: ['dxfilmedge'], profile, binarizer: 'global' })
+    .map((result) => [result.productCode, result.generation, result.frameNumber]);
+}
+
+test('DX Film Edge ignores dark objects outside the symbol and its margins', () => {
+  for (const fields of CLUTTER_FIELDS) {
+    const image = rendered(encodeDXFilmEdge(fields), { margin: 16 });
+    const { top, bottom } = darkBounds(image);
+    const height = bottom - top;
+    const left = (source) => paint(source, 0, top, 8, height);
+    const right = (source) => paint(source, source.width - 8, top, 8, height);
+    const cluttered = {
+      left: left(image),
+      right: right(image),
+      both: right(left(image)),
+      above: paint(image, image.width >> 1, 0, 8, 8),
+      below: paint(image, image.width >> 1, image.height - 8, 8, 8),
+    };
+    for (const [name, source] of Object.entries(cluttered)) {
+      for (const profile of [undefined, 'camera']) {
+        assert.deepEqual(
+          readFields(source, profile),
+          [[fields.productCode, fields.generation, fields.frameNumber]],
+          `${name} ${profile ?? 'default'} ${JSON.stringify(fields)}`,
+        );
+      }
+    }
+  }
+});
+
+test('DX Film Edge camera profile rejects dark objects inside the margins', () => {
+  for (const fields of CLUTTER_FIELDS) {
+    const image = rendered(encodeDXFilmEdge(fields), { margin: 16 });
+    const { left, right, top, bottom } = darkBounds(image);
+    const height = bottom - top;
+    const expected = [[fields.productCode, fields.generation, fields.frameNumber]];
+    for (const x of [left - 9, right + 5]) {
+      const source = paint(image, x, top, 4, height);
+      assert.deepEqual(readFields(source), expected, `default x=${x}`);
+      assert.deepEqual(readFields(source, 'camera'), [], `camera x=${x}`);
+    }
+  }
+});
+
+test('DX Film Edge rejects clipped symbols and invalid track geometry', () => {
+  for (const fields of CLUTTER_FIELDS) {
+    const image = rendered(encodeDXFilmEdge(fields), { margin: 16 });
+    const { left, right, top, bottom } = darkBounds(image);
+    const width = right - left;
+    const trackHeight = (bottom - top) / 2;
+    const middle = top + trackHeight;
+    const invalid = {
+      'clipped left': paint(image, 0, top, left + 5, bottom - top, 255),
+      'clipped right': paint(image, right - 5, top, image.width - right + 5, bottom - top, 255),
+      'no clock track': paint(image, left, top, width, trackHeight, 255),
+      'no data track': paint(image, left, middle, width, trackHeight, 255),
+      'short data track': paint(image, left, bottom - 2, width, 2, 255),
+      'gap between tracks': moveDown(image, middle, bottom, 4),
+      'long data track': paint(image, right, middle, 10, trackHeight),
+    };
+    for (const [name, source] of Object.entries(invalid)) {
+      assert.deepEqual(readFields(source), [], `${name} ${JSON.stringify(fields)}`);
+    }
+  }
+});
+
+test('DX Film Edge decodes at one pixel per module and with the data track above', () => {
+  for (const fields of CLUTTER_FIELDS) {
+    const matrix = encodeDXFilmEdge(fields);
+    const image = rendered(matrix, { scale: 1, margin: 16 });
+    assert.equal(readFields(image).length, 1, 'scale 1');
+
+    const flipped = matrix.clone();
+    for (let x = 0; x < matrix.width; x++) {
+      if (matrix.get(x, 0) !== matrix.get(x, 1)) {
+        flipped.flip(x, 0);
+        flipped.flip(x, 1);
+      }
+    }
+    assert.equal(readFields(rendered(flipped), 'camera').length, 1, 'data track above');
+  }
+});
