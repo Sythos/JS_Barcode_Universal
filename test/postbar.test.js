@@ -8,6 +8,7 @@ import {
   encodePostBarD22,
   encodePostBarG12,
 } from '../src/js/oned/postbar.js';
+import { BitMatrix } from '../src/js/core/bit-matrix.js';
 
 function rendered(matrix, options = {}) {
   return toImageData(matrix, { scale: 4, margin: 24, barHeight: 60, ...options });
@@ -153,5 +154,73 @@ test('PostBar rejects unrelated procedural raster without false positives', () =
       formats: ['postbarc10', 'postbard22', 'postbarg12'], tryHarder: true, binarizer: 'global',
     });
     assert.deepEqual(result, [], `noise seed ${seed}`);
+  }
+});
+
+const CLUTTER_SYMBOLS = [
+  ['postbarc10', () => encodePostBarC10(C10_EXAMPLE), 'K1S5B6'],
+  ['postbard22', () => encodePostBarD22({
+    postalCode: 'K1S5B6', addressLocator: '1234', customerInfo: 'SYTHOS 2026',
+  }), 'K1S5B6'],
+  ['postbarg12', () => encodePostBarG12({ countryCode: '180', postalCode: '91266   ' }), '91266   '],
+];
+
+// Draw the symbol at 3 pixels for each module, then add dark rectangles.
+function scene(matrix, marks = [], margin = 60) {
+  const out = new BitMatrix(matrix.width * 3 + margin * 2, 100);
+  for (let y = 0; y < 48; y++) {
+    for (let x = 0; x < matrix.width * 3; x++) {
+      if (matrix.get(Math.floor(x / 3), Math.floor(y / 6))) out.set(x + margin, y + 26);
+    }
+  }
+  for (const [left, top, width, height] of marks) {
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) out.set(x < 0 ? out.width + x : x, y);
+    }
+  }
+  return out;
+}
+
+const LEFT = [0, 0, 8, 100];
+const RIGHT = [-8, 0, 8, 100];
+
+test('PostBar ignores dark clutter outside the local quiet zones', () => {
+  const layouts = {
+    left: [LEFT],
+    right: [RIGHT],
+    both: [LEFT, RIGHT],
+    'small marks': [[20, 5, 2, 9], [25, 80, 5, 4], [-30, 40, 12, 12]],
+    'line above and below': [[0, 2, 100, 3], [0, 90, 200, 3]],
+    'mark above the bars': [[90, 4, 40, 8]],
+  };
+  for (const [format, build, postalCode] of CLUTTER_SYMBOLS) {
+    for (const [name, marks] of Object.entries(layouts)) {
+      for (const profile of [undefined, 'camera']) {
+        const results = decodePostBar(scene(build(), marks), { profile });
+        assert.deepEqual(results.map((r) => [r.format, r.postalCode]), [[format, postalCode]],
+          `${format} ${name} ${profile}`);
+      }
+    }
+    const [result] = decode(rendered(scene(build(), [LEFT, RIGHT]), { scale: 1, margin: 0, barHeight: 1 }),
+      { formats: [format], profile: 'camera' });
+    assert.equal(result?.postalCode, postalCode, format);
+  }
+});
+
+test('PostBar rejects clipped symbols and invalid quiet zones between clutter', () => {
+  for (const [format, build] of CLUTTER_SYMBOLS) {
+    const matrix = build();
+    const end = 60 + matrix.width * 3;
+    // The clutter starts 3 pixels from the symbol: less than two bar widths.
+    for (const marks of [[[53, 0, 4, 100], RIGHT], [LEFT, [end + 3, 0, 4, 100]]]) {
+      assert.deepEqual(decodePostBar(scene(matrix, marks)), [], format);
+      assert.deepEqual(decodePostBar(scene(matrix, marks), { profile: 'camera' }), [], format);
+    }
+    const clipped = scene(matrix, [LEFT, RIGHT]);
+    for (let y = 26; y < 74; y++) {
+      for (let x = end - 9; x < end; x++) clipped.set(x, y, false);
+    }
+    assert.deepEqual(decodePostBar(clipped), [], format);
+    assert.deepEqual(decodePostBar(scene(matrix, [], 3), { profile: 'camera' }), [], format);
   }
 });

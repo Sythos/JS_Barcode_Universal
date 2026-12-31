@@ -276,10 +276,7 @@ export interface PostBarDecodeResult {
 }
 
 function decodeProfile(profile: PostBarProfile, bars: string): PostBarDecodeResult | null {
-  const expectedLength = 2 + profile.rsCheckSymbols * 3
-    + profile.fields.reduce((sum, field) => sum + fieldBarLength(field), 3)
-    + (profile.hasMachineId ? 4 : 0) + 2;
-  if (bars.length !== expectedLength) return null;
+  if (bars.length !== profileBarCount(profile)) return null;
   if (bars.slice(0, 2) !== 'AT' || bars.slice(-2) !== 'AT') return null;
 
   const machineIdBars = profile.hasMachineId ? bars.slice(-6, -2) : '';
@@ -328,47 +325,45 @@ function fieldBarLength(field: PostBarField): number {
   return length;
 }
 
-interface ScannedBars {
-  bars: string;
-  runWidth: number;
-  left: number;
-  right: number;
-  imageWidth: number;
+function profileBarCount(profile: PostBarProfile): number {
+  return 2 + profile.rsCheckSymbols * 3
+    + profile.fields.reduce((sum, field) => sum + fieldBarLength(field), 3)
+    + (profile.hasMachineId ? 4 : 0) + 2;
 }
 
-function matrixToBars(image: BitMatrix): ScannedBars | null {
-  if (image.width < 3 || image.height < 4 || image.width > 20000 || image.height > 20000) return null;
-  const columns: number[] = [];
-  for (let x = 0; x < image.width; x++) {
-    let dark = false;
-    for (let y = 0; y < image.height; y++) if (image.get(x, y)) { dark = true; break; }
-    if (dark) columns.push(x);
-  }
-  if (columns.length === 0) return null;
-  const runs: Array<{ start: number; end: number }> = [];
-  let start = columns[0];
-  let previous = start;
-  for (let i = 1; i < columns.length; i++) {
-    const x = columns[i];
-    if (x !== previous + 1) { runs.push({ start, end: previous + 1 }); start = x; }
-    previous = x;
-  }
-  runs.push({ start, end: previous + 1 });
+/** A half-open range of adjacent dark columns or rows. */
+interface Span {
+  start: number;
+  end: number;
+}
 
-  let minY = image.height;
-  let maxY = 0;
+function darkSpans(from: number, to: number, isDark: (position: number) => boolean): Span[] {
+  const spans: Span[] = [];
+  let start = -1;
+  for (let position = from; position <= to; position++) {
+    const dark = position < to && isDark(position);
+    if (dark && start < 0) start = position;
+    if (!dark && start >= 0) { spans.push({ start, end: position }); start = -1; }
+  }
+  return spans;
+}
+
+/** Classify each column run as a bar letter, using only the rows of one band. */
+function classifyBars(image: BitMatrix, runs: readonly Span[], band: Span): string | null {
+  let minY = band.end;
+  let maxY = band.start;
   const boundsList: Array<{ top: number; bottom: number }> = [];
   for (const run of runs) {
-    let top = image.height;
-    let bottom = 0;
+    let top = band.end;
+    let bottom = band.start;
     for (let x = run.start; x < run.end; x++) {
-      for (let y = 0; y < image.height; y++) {
+      for (let y = band.start; y < band.end; y++) {
         if (!image.get(x, y)) continue;
         if (y < top) top = y;
         if (y + 1 > bottom) bottom = y + 1;
       }
     }
-    if (top === image.height) return null;
+    if (top === band.end) return null;
     minY = Math.min(minY, top); maxY = Math.max(maxY, bottom);
     boundsList.push({ top, bottom });
   }
@@ -390,10 +385,64 @@ function matrixToBars(image: BitMatrix): ScannedBars | null {
     if (best === null || bestScore > Math.max(verticalUnit * 2.4, 1.5)) return null;
     bars += best;
   }
+  return bars;
+}
 
-  const widths = runs.map((run) => run.end - run.start).sort((a, b) => a - b);
-  const runWidth = widths[widths.length >> 1];
-  return { bars, runWidth, left: runs[0].start, right: runs[runs.length - 1].end, imageWidth: image.width };
+/**
+ * Find the bar strings of all PostBar candidates. A candidate is a group of
+ * column runs with a profile's bar count. A space of two bar widths or more
+ * separates it from other dark pixels. The camera profile also requires that
+ * space between the candidate and the left and right image edges.
+ */
+function findCandidates(image: BitMatrix, camera: boolean): string[] {
+  if (image.width < 3 || image.height < 4 || image.width > 20000 || image.height > 20000) return [];
+  const darkRow = (y: number, runs: readonly Span[]): boolean => {
+    for (const run of runs) {
+      for (let x = run.start; x < run.end; x++) if (image.get(x, y)) return true;
+    }
+    return false;
+  };
+  // Search the full height first. Then search each horizontal band alone, so
+  // that a mark above or below a symbol does not join its columns.
+  const whole: Span = { start: 0, end: image.height };
+  const rowBands = darkSpans(0, image.height, (y) => darkRow(y, [{ start: 0, end: image.width }]));
+  const regions = rowBands.length > 1 ? [whole, ...rowBands] : [whole];
+  const barCounts = new Set(Object.values(PROFILES).map(profileBarCount));
+
+  const candidates: string[] = [];
+  for (const region of regions) {
+    const runs = darkSpans(0, image.width, (x) => {
+      for (let y = region.start; y < region.end; y++) if (image.get(x, y)) return true;
+      return false;
+    });
+    for (const count of barCounts) {
+      for (let first = 0; first + count <= runs.length; first++) {
+        const group = runs.slice(first, first + count);
+        const widths = group.map((run) => run.end - run.start).sort((a, b) => a - b);
+        const quiet = widths[widths.length >> 1] * 2;
+
+        const before = first > 0 ? runs[first - 1].end : camera ? 0 : -Infinity;
+        const after = first + count < runs.length ? runs[first + count].start : camera ? image.width : Infinity;
+        if (group[0].start - before < quiet || after - group[count - 1].end < quiet) continue;
+        // A group that holds all the runs has no other pixels to separate.
+        if (count < runs.length
+          && group.some((run, i) => i > 0 && run.start - group[i - 1].end >= quiet)) continue;
+
+        // Join row spans that are closer than the quiet distance.
+        const bands: Span[] = [];
+        for (const span of darkSpans(region.start, region.end, (y) => darkRow(y, group))) {
+          const last = bands[bands.length - 1];
+          if (last && span.start - last.end < quiet) last.end = span.end;
+          else bands.push(span);
+        }
+        for (const band of bands) {
+          const bars = classifyBars(image, group, band);
+          if (bars !== null) candidates.push(bars);
+        }
+      }
+    }
+  }
+  return candidates;
 }
 
 export interface PostBarOptions {
@@ -402,17 +451,17 @@ export interface PostBarOptions {
 
 /** Decode a PostBar raster, trying every known profile. Returns [] if none match. */
 export function decodePostBar(image: BitMatrix, options: PostBarOptions = {}): PostBarDecodeResult[] {
-  const scanned = matrixToBars(image);
-  if (!scanned) return [];
-  if (options.profile === 'camera') {
-    const leftQuiet = scanned.left >= scanned.runWidth * 2;
-    const rightQuiet = scanned.imageWidth - scanned.right >= scanned.runWidth * 2;
-    if (!leftQuiet || !rightQuiet) return [];
-  }
   const results: PostBarDecodeResult[] = [];
-  for (const profile of Object.values(PROFILES)) {
-    const result = decodeProfile(profile, scanned.bars);
-    if (result) results.push(result);
+  const seen = new Set<string>();
+  for (const bars of new Set(findCandidates(image, options.profile === 'camera'))) {
+    for (const profile of Object.values(PROFILES)) {
+      const result = decodeProfile(profile, bars);
+      if (!result) continue;
+      const key = JSON.stringify(result);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(result);
+    }
   }
   return results;
 }
