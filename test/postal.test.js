@@ -109,6 +109,113 @@ test('IMb reads the routing code when the short value has the same check sequenc
   }
 });
 
+// The bar states of the check values 0 to 18: 0 tracker, 1 lower, 2 upper, 3 full.
+const JAPAN_CHECK_GROUPS = [
+  '300', '330', '312', '132', '321', '303', '123', '231', '213', '033',
+  '030', '120', '102', '210', '012', '201', '021', '003', '333',
+];
+
+/** Read the bar states from the top and bottom rows of a bare symbol. */
+function barStates(matrix) {
+  let states = '';
+  for (let x = 0; x < matrix.width; x += 2) {
+    states += (matrix.get(x, 0) ? 2 : 0) + (matrix.get(x, matrix.height - 1) ? 1 : 0);
+  }
+  return states;
+}
+
+/** Draw a string of bar states with the geometry of the postal writer. */
+function drawStates(states) {
+  const scale = 2;
+  const margin = 16;
+  const width = (states.length * 2 - 1) * scale + margin * 2;
+  const height = 8 * scale + margin * 2;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  [...states].forEach((state, index) => {
+    if (state === ' ') return;
+    const top = state === '2' || state === '3' ? 0 : 3;
+    const bottom = state === '1' || state === '3' ? 8 : 5;
+    for (let y = margin + top * scale; y < margin + bottom * scale; y++) {
+      for (let x = margin + index * 2 * scale; x < margin + (index * 2 + 1) * scale; x++) {
+        data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      }
+    }
+  });
+  return { data, width, height };
+}
+
+test('Japan Post writes and reads each check value, in JavaScript and TypeScript', async () => {
+  const typescript = await importTypeScript();
+  const iife = await import('../bundle/sythos-barcode.iife-wrapper.js');
+  const esm = await import('../bundle/sythos-barcode.esm.js');
+  const apis = { JavaScript: { decode, encode, toImageData }, TypeScript: typescript, IIFE: iife, ESM: esm };
+  // The digits add to 0 through 18, so the seven-digit payloads give all remainders.
+  const payloads = ['1000007', '1000006'];
+  for (let sum = 0; sum <= 18; sum++) payloads.push(`${Math.min(sum, 9)}${Math.max(sum - 9, 0)}00000`);
+  // These payloads have no padding groups. The first one has the check value 0.
+  payloads.push('99100000000000000000', '99200000000000000000');
+
+  for (const [name, api] of Object.entries(apis)) {
+    const seen = new Set();
+    for (const text of payloads) {
+      const sum = [...text].reduce((total, digit) => total + Number(digit), 0) + (20 - text.length) * 14;
+      const check = JAPAN_CHECK_GROUPS.findIndex((_, value) => (sum + value) % 19 === 0);
+      seen.add(check);
+      const matrix = api.encode(text, { format: 'japanpost' });
+      const states = barStates(matrix);
+      const message = `${name} ${text}`;
+      assert.equal(matrix.width, 133, message);
+      assert.equal(states.length, 67, message);
+      assert.equal(states.slice(0, 2), '31', message);
+      assert.equal(states.slice(62, 65), JAPAN_CHECK_GROUPS[check], message);
+      assert.equal(states.slice(65), '13', message);
+      const image = api.toImageData(matrix, { scale: 4, margin: 12 });
+      for (const format of ['japanpost', 'japan-post']) {
+        assert.deepEqual(
+          api.decode(image, { formats: [format], binarizer: 'global' }),
+          [{ format: 'japanpost', text, checkDigit: true }],
+          message,
+        );
+      }
+    }
+    assert.equal(seen.size, 19, name);
+  }
+});
+
+test('Japan Post rejects a wrong check group and damaged bars, in JavaScript and TypeScript', async () => {
+  const typescript = await importTypeScript();
+  for (const [name, api] of [['JavaScript', { decode, encode }], ['TypeScript', typescript]]) {
+    const readStates = (states) => api.decode(drawStates(states), { formats: ['japanpost'], binarizer: 'global' })
+      .map((result) => result.text);
+    // The check values are 0 and 1.
+    for (const text of ['1000007', '1000006']) {
+      const states = barStates(api.encode(text, { format: 'japanpost' }));
+      const body = states.slice(0, 62);
+      const check = states.slice(62, 65);
+      assert.deepEqual(readStates(states), [text], `${name} ${text}`);
+      for (const group of JAPAN_CHECK_GROUPS) {
+        if (group !== check) assert.deepEqual(readStates(`${body}${group}13`), [], `${name} ${text} check ${group}`);
+      }
+      // The start pattern is not a check group.
+      assert.deepEqual(readStates(`${body}3113`), [], `${name} ${text} short check group`);
+      for (let index = 0; index < states.length; index++) {
+        // Remove the bar and keep its space, then remove the space too.
+        for (const space of [' ', '']) {
+          const missing = states.slice(0, index) + space + states.slice(index + 1);
+          assert.deepEqual(readStates(missing), [], `${name} ${text} missing bar ${index}`);
+        }
+      }
+      for (const index of [0, 1, 65, 66]) {
+        for (const state of '0123') {
+          if (state === states[index]) continue;
+          const damaged = states.slice(0, index) + state + states.slice(index + 1);
+          assert.deepEqual(readStates(damaged), [], `${name} ${text} guard ${index} ${state}`);
+        }
+      }
+    }
+  }
+});
+
 test('postal camera reads require quiet zones and reject damaged symbols', () => {
   const text = '12345';
   const clean = rendered(text, 'postnet');
