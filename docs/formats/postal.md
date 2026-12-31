@@ -118,6 +118,9 @@ Mod-19 check group is added:
 const japan = encodeJapanPost('123-ABC');
 ```
 
+The check value is from 0 to 18. It is 0 when the sum of the data and padding
+groups is a multiple of 19. Each symbol has 67 bars and is 133 modules wide.
+
 The decoder removes padding and reconstructs the original text. It rejects a
 wrong check group, an invalid alphabet value, a missing two-module start/stop
 frame or a partially captured 67-state symbol.
