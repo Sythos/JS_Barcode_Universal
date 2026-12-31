@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as bundle from '../bundle/sythos-barcode.esm.js';
 import { decode, decodeStrict, encode } from '../src/index.js';
 import { toImageData } from '../src/js/render/image-data.js';
 import { binarizeGlobal, binarizeHybrid } from '../src/js/image/binarizer.js';
@@ -58,6 +59,82 @@ test('automatic binarization fallback preserves non-target formats and blank-ima
 
   const white = { data: new Uint8ClampedArray(320 * 320 * 4).fill(255), width: 320, height: 320 };
   assert.deepEqual(decode(white, { binarizer: 'auto', tryHarder: true }), []);
+});
+
+const GTIN = '00012345678905';
+// Format, value, module scale, expected text and one alias.
+const TWO_D_RETRY_CASES = [
+  ['aztecrune', '123', 8, '123', 'aztec-rune'],
+  ['microqr', '123456', 8, '123456', 'micro-qr'],
+  ['frameqr', '123456', 8, '123456', 'canvas-qr'],
+  ['gs1databar-stacked', GTIN, 8, GTIN, 'databar-stacked'],
+  ['gs1databar-stacked-omnidirectional', GTIN, 4, GTIN, 'databar-stacked-omni'],
+  ['gs1databar-limited', GTIN, 8, GTIN, 'databar-limited'],
+  ['gs1databar-expanded', '(01)00012345678905(17)260101', 4, '010001234567890517260101', 'databar-expanded'],
+];
+
+for (const [format, value, scale, text, alias] of TWO_D_RETRY_CASES) {
+  const expected = [`${format}:${text}`];
+
+  test(`auto retries ${format} with the global threshold`, () => {
+    const image = toImageData(encode(value, { format }), { scale, margin: 12 });
+    assert.ok(image.width * image.height >= 200 * 200, 'auto uses the hybrid threshold');
+
+    for (const tryHarder of [true, false]) {
+      const control = decode(image, { formats: [format], binarizer: 'global', tryHarder });
+      assert.deepEqual(summary(control), expected, 'global control');
+      for (const extra of [{}, { binarizer: 'auto' }, { binarizer: 'hybrid' }]) {
+        const results = decode(image, { formats: [format], tryHarder, ...extra });
+        assert.deepEqual(summary(results), expected);
+        // The retry keeps the format-specific fields.
+        assert.deepEqual(results, control);
+      }
+      assert.deepEqual(summary(decode(image, { formats: [alias], tryHarder })), expected, alias);
+      assert.deepEqual(
+        summary(decode(image, { formats: ['pdf417', format, 'ean13'], tryHarder })),
+        expected,
+        'mixed format list',
+      );
+    }
+    assert.deepEqual(summary(bundle.decode(image, { formats: [format] })), expected, 'ESM bundle');
+  });
+
+  test(`${format} gives one result at small and large scales`, () => {
+    for (const size of [2, 3, 12]) {
+      const image = toImageData(encode(value, { format }), { scale: size, margin: 12 });
+      assert.deepEqual(summary(decode(image, { formats: [format] })), expected, `scale ${size}`);
+    }
+  });
+
+  test(`the global retry rejects an incomplete ${format} symbol`, () => {
+    const matrix = encode(value, { format });
+    for (let y = 0; y < matrix.height; y++) {
+      for (let x = matrix.width >> 1; x < matrix.width; x++) matrix.unset(x, y);
+    }
+    const image = toImageData(matrix, { scale, margin: 12 });
+    assert.deepEqual(decode(image, { formats: [format] }), []);
+  });
+}
+
+test('an explicit global 2D read makes one threshold pass', () => {
+  const blank = { data: new Uint8ClampedArray(320 * 320 * 4).fill(255), width: 320, height: 320 };
+  const formats = TWO_D_RETRY_CASES.map(([format]) => format);
+  const single = { formats: ['ean13'], binarizer: 'global', tryHarder: false };
+  assert.equal(countGreyReads(blank, { ...single, formats }), countGreyReads(blank, single));
+  assert.deepEqual(decode(blank, { formats }), []);
+});
+
+test('an unfiltered search retries 2D formats and gives one result', () => {
+  for (const [format, value, scale, text] of TWO_D_RETRY_CASES.slice(0, 2)) {
+    const image = toImageData(encode(value, { format }), { scale, margin: 12 });
+    assert.deepEqual(summary(decode(image, { tryHarder: false })), [`${format}:${text}`]);
+  }
+});
+
+test('an unfiltered search does not report a Frame QR symbol two times', () => {
+  const image = toImageData(encode('123456', { format: 'frameqr' }), { scale: 8, margin: 4 });
+  assert.ok(image.width * image.height >= 200 * 200, 'auto uses the hybrid threshold');
+  assert.deepEqual(summary(decode(image, { tryHarder: false })), ['qr:123456']);
 });
 
 const EAN_TEXT = '5901234123457';
