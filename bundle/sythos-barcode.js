@@ -5530,8 +5530,11 @@ function classifyBars(image, runs, band) {
     }
     return bars;
 }
+function overlaps(a, b) {
+    return a.start < b.end && b.start < a.end;
+}
 /**
- * Find the bar strings of all PostBar candidates. A candidate is a group of
+ * Find all PostBar candidates. A candidate is a group of
  * column runs with a profile's bar count. A space of two bar widths or more
  * separates it from other dark pixels. The camera profile also requires that
  * space between the candidate and the left and right image edges.
@@ -5583,10 +5586,14 @@ function findCandidates(image, camera) {
                     else
                         bands.push(span);
                 }
+                // A scratch can cut the bars of one symbol. Also read the full height.
+                if (bands.length > 1)
+                    bands.push({ start: bands[0].start, end: bands[bands.length - 1].end });
+                const columns = { start: group[0].start, end: group[count - 1].end };
                 for (const band of bands) {
                     const bars = classifyBars(image, group, band);
                     if (bars !== null)
-                        candidates.push(bars);
+                        candidates.push({ bars, columns, rows: band });
                 }
             }
         }
@@ -5595,19 +5602,26 @@ function findCandidates(image, camera) {
 }
 /** Decode a PostBar raster, trying every known profile. Returns [] if none match. */
 function decodePostBar(image, options = {}) {
+    const readings = [];
+    for (const candidate of findCandidates(image, options.profile === 'camera')) {
+        for (const profile of Object.values(PROFILES)) {
+            const result = decodeProfile(profile, candidate.bars);
+            if (result)
+                readings.push({ ...candidate, result });
+        }
+    }
     const results = [];
     const seen = new Set();
-    for (const bars of new Set(findCandidates(image, options.profile === 'camera'))) {
-        for (const profile of Object.values(PROFILES)) {
-            const result = decodeProfile(profile, bars);
-            if (!result)
-                continue;
-            const key = JSON.stringify(result);
-            if (seen.has(key))
-                continue;
-            seen.add(key);
-            results.push(result);
-        }
+    for (const { result, columns, rows } of readings) {
+        // Readings of the same area show one symbol. Drop those with more corrections.
+        if (readings.some((other) => other.result.corrections < result.corrections
+            && overlaps(other.columns, columns) && overlaps(other.rows, rows)))
+            continue;
+        const key = JSON.stringify(result);
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        results.push(result);
     }
     return results;
 }

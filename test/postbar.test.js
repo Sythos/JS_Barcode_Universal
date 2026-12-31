@@ -224,3 +224,32 @@ test('PostBar rejects clipped symbols and invalid quiet zones between clutter', 
     assert.deepEqual(decodePostBar(scene(matrix, [], 3), { profile: 'camera' }), [], format);
   }
 });
+
+test('PostBar reads symbols with a horizontal scratch across the tracker rows', () => {
+  for (const [format, build, postalCode] of CLUTTER_SYMBOLS) {
+    const matrix = build();
+    for (const marks of [[], [LEFT, RIGHT]]) {
+      const image = new BitMatrix(matrix.width * 3 + 120, 120);
+      for (let y = 0; y < 80; y++) {
+        // Keep six white rows through the middle of the symbol.
+        if (y >= 37 && y < 43) continue;
+        for (let x = 0; x < matrix.width * 3; x++) {
+          if (matrix.get(Math.floor(x / 3), Math.floor(y / 10))) image.set(x + 60, y + 20);
+        }
+      }
+      for (const [left, top, width, height] of marks) {
+        for (let y = top; y < top + height + 20; y++) {
+          for (let x = left; x < left + width; x++) image.set(x < 0 ? image.width + x : x, y);
+        }
+      }
+      for (const profile of [undefined, 'camera']) {
+        const results = decodePostBar(image, { profile });
+        assert.deepEqual(results.map((r) => [r.format, r.postalCode, r.corrections]),
+          [[format, postalCode, 0]], `${format} ${marks.length} ${profile}`);
+        const [decoded] = decode(rendered(image, { scale: 1, margin: 0, barHeight: 1 }),
+          { formats: [format], profile });
+        assert.equal(decoded?.postalCode, postalCode, `${format} ${marks.length} ${profile}`);
+      }
+    }
+  }
+});
