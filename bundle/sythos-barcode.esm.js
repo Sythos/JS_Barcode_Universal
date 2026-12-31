@@ -2774,7 +2774,7 @@ function matchStop(row, start) {
     const tail = measured.counters[STOP_RUNS.length - 1];
     const terminal = measured.end >= row.length
         || tail >= unit * (STOP_RUNS[STOP_RUNS.length - 1] + TELEPEN_QUIET_ZONE_MODULES);
-    return { score, end: measured.end, terminal };
+    return { score, barsEnd: start + bars, terminal };
 }
 /** @param {Uint8Array} row @param {number} start @param {number[]} expected */
 function findStart(row, start, expected) {
@@ -2786,10 +2786,15 @@ function findStart(row, start, expected) {
             continue;
         const score = runVariance(measured.counters, expected);
         if (Number.isFinite(score) && measured.end < row.length) {
-            return { end: measured.end, score };
+            return { start: index, end: measured.end, score };
         }
     }
     return null;
+}
+/** Find the first Telepen start glyph at or after `from`. */
+function findTelepenStarts(row, from) {
+    const found = findStart(row, from, START_RUNS);
+    return found ? [found] : [];
 }
 /** @param {number[]} glyphs @returns {boolean} */
 function validChecksum(glyphs) {
@@ -2825,10 +2830,20 @@ function decodeNumericGlyphs(glyphs) {
  * @returns {{format:'telepen'|'telepennumeric', text:string, mode:'ascii'|'numeric'}|null}
  */
 function decodeTelepen(row, options = {}) {
-    const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
-    const start = findStart(row, 0, START_RUNS);
-    if (!start)
+    const [start] = findTelepenStarts(row, 0);
+    const result = start ? decodeTelepenAt(row, start, options) : null;
+    if (!result)
         return null;
+    const { span, ...publicResult } = result;
+    void span;
+    return publicResult;
+}
+/**
+ * Decode a Telepen symbol from its start glyph. The internal span ends at the
+ * last bar, so it excludes the light run after Stop.
+ */
+function decodeTelepenAt(row, start, options = {}) {
+    const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
     const glyphs = [];
     let offset = start.end;
     for (let count = 0; count <= TELEPEN_MAX_LENGTH + 1; count++) {
@@ -2837,14 +2852,21 @@ function decodeTelepen(row, options = {}) {
             if (!validChecksum(glyphs))
                 return null;
             glyphs.pop();
+            const span = {
+                start: start.start,
+                end: stop.barsEnd,
+                parentEnd: stop.barsEnd,
+                moduleWidth: (start.end - start.start) / widthTotal(STOP_PATTERN),
+            };
             if (numeric) {
                 const text = decodeNumericGlyphs(glyphs);
-                return text === null ? null : { format: 'telepennumeric', text, mode: 'numeric' };
+                return text === null ? null : { format: 'telepennumeric', text, mode: 'numeric', span };
             }
             return {
                 format: 'telepen',
                 text: glyphs.map((value) => String.fromCharCode(value)).join(''),
                 mode: 'ascii',
+                span,
             };
         }
         const candidates = [];
@@ -2878,7 +2900,9 @@ __exports.TELEPEN_MAX_LENGTH = TELEPEN_MAX_LENGTH;
 __exports.telepenPattern = telepenPattern;
 __exports.encodeTelepen = encodeTelepen;
 __exports.encodeTelepenNumeric = encodeTelepenNumeric;
+__exports.findTelepenStarts = findTelepenStarts;
 __exports.decodeTelepen = decodeTelepen;
+__exports.decodeTelepenAt = decodeTelepenAt;
 __exports.decodeTelepenNumeric = decodeTelepenNumeric;
 
 };
@@ -3764,22 +3788,26 @@ function scanlineRuns(row) {
     runs.push({ width: row.length - start, dark });
     return runs;
 }
+/** Modules from the first dark bar to the last dark bar. */
+const SCANLINE_BAR_MODULES = 95;
 /**
- * Normalize a candidate's pixel runs to the 96 logical DataBar modules.
+ * Normalize a candidate's pixel runs to the 96 logical DataBar modules. The
+ * first light run includes the quiet zone, so it counts as one module and the
+ * other runs give the scale.
  * Rounding is followed by a small conservation pass so mild non-integer
  * scaling does not change the total symbol width.
  * @param {number[]} raw
  * @returns {number[]|null}
  */
-function normalizeScanlineWidths(raw) {
+function normalizeScanlineWidths([, ...raw]) {
     const total = raw.reduce((sum, width) => sum + width, 0);
     if (total <= 0)
         return null;
-    const scale = total / 96;
+    const scale = total / SCANLINE_BAR_MODULES;
     if (scale < 0.5)
         return null;
     const widths = raw.map((width) => Math.max(1, Math.round(width / scale)));
-    let delta = 96 - widths.reduce((sum, width) => sum + width, 0);
+    let delta = SCANLINE_BAR_MODULES - widths.reduce((sum, width) => sum + width, 0);
     while (delta !== 0) {
         if (delta > 0) {
             let index = 0;
@@ -3805,7 +3833,7 @@ function normalizeScanlineWidths(raw) {
     }
     if (widths[0] !== 1 || widths[widths.length - 1] !== 1)
         return null;
-    return widths;
+    return [1, ...widths];
 }
 /** Build a 96-module row from normalized alternating runs. */
 function matrixFromRuns(widths, darkFirst) {
@@ -3830,8 +3858,21 @@ function matrixFromRuns(widths, darkFirst) {
  * @returns {{format:'gs1databar14', text:string, gtin:string, gs1:boolean, linkage:boolean, symbologyIdentifier:string, elements:Array}|null}
  */
 function decodeDataBar14Scanline(row) {
+    const result = decodeDataBar14Symbol(row);
+    if (!result)
+        return null;
+    const { span, ...publicResult } = result;
+    void span;
+    return publicResult;
+}
+/**
+ * Decode the first DataBar-14 candidate that `accepts` approves. The internal
+ * span starts at the first dark bar and ends at the last dark bar.
+ */
+function decodeDataBar14Symbol(row, accepts = (_span) => true) {
     const runs = scanlineRuns(row);
-    for (let start = 0; start + 46 <= runs.length; start++) {
+    let lightStart = 0;
+    for (let start = 0; start + 46 <= runs.length; lightStart += runs[start].width, start++) {
         if (runs[start].dark)
             continue;
         const candidate = runs.slice(start, start + 46);
@@ -3840,6 +3881,13 @@ function decodeDataBar14Scanline(row) {
         const widths = normalizeScanlineWidths(candidate.map((run) => run.width));
         if (!widths)
             continue;
+        const first = lightStart + runs[start].width;
+        const end = candidate.reduce((sum, run) => sum + run.width, lightStart);
+        const span = {
+            start: first, end, parentEnd: end, moduleWidth: (end - first) / SCANLINE_BAR_MODULES,
+        };
+        if (!accepts(span))
+            continue;
         try {
             const decoded = decodeDataBar14(matrixFromRuns(widths, false));
             return {
@@ -3847,6 +3895,7 @@ function decodeDataBar14Scanline(row) {
                 format: 'gs1databar14',
                 gs1: true,
                 elements: [{ ai: '01', value: decoded.gtin, fixed: true }],
+                span,
             };
         }
         catch {
@@ -3858,6 +3907,7 @@ function decodeDataBar14Scanline(row) {
 
 __exports.decodeDataBar14 = decodeDataBar14;
 __exports.decodeDataBar14Scanline = decodeDataBar14Scanline;
+__exports.decodeDataBar14Symbol = decodeDataBar14Symbol;
 
 };
 
@@ -6121,8 +6171,8 @@ const { NotFoundError } = __require("js/core/errors.js");
 const { EAN_L, EAN_G, EAN_R, EAN13_PARITY, UPCE_PARITY, CODE39, CODE39_CHECK_SET, CODE93, CODE93_VALUES, CODE128, CODE128_START_A, CODE128_START_B, CODE128_START_C, CODE128_STOP, CODE128_FNC1, CODE128_CODE_A, CODE128_CODE_B, CODE128_CODE_C, CODE128_SHIFT, ITF, CODABAR, CODABAR_START_STOP, CODE11, CODE11_START_STOP } = __require("js/oned/patterns.js");
 const { ean13CheckDigit, upceToUpcaBody, decodeCode32Payload, decodePZNPayload } = __require("js/oned/writers.js");
 const { EAN2_PARITY, EAN5_PARITY, ean5Checksum } = __require("js/oned/addons.js");
-const { decodeDataBar14Scanline } = __require("js/databar/decoder.js");
-const { decodeTelepen } = __require("js/oned/telepen.js");
+const { decodeDataBar14Symbol } = __require("js/databar/decoder.js");
+const { decodeTelepenAt, findTelepenStarts } = __require("js/oned/telepen.js");
 const { CODE25_VARIANTS, CODE25_MAX_DIGITS, code25CheckDigit } = __require("js/oned/code25.js");
 const { decodePostal } = __require("js/oned/postal.js");
 const { decodePostBar } = __require("js/oned/postbar.js");
@@ -7902,7 +7952,19 @@ function decodeCodabarAt(row, start) {
         return null;
     return { format: 'codabar', text, span: symbolSpan(start.start, offset, start.moduleWidth) };
 }
-/** Decoders in the order they are tried. */
+/* ------------------------------------------------------------------ *
+ * Telepen and GS1 DataBar-14
+ * ------------------------------------------------------------------ */
+function decodeTelepenSymbol(row, options = {}) {
+    return decodeSeparatedSymbol(row, options, (from) => findTelepenStarts(row, from), (start) => decodeTelepenAt(row, start, options));
+}
+/** The camera profile continues until a candidate has its quiet zones. */
+function decodeDataBar14Row(row, options = {}) {
+    return options.profile === 'camera'
+        ? decodeDataBar14Symbol(row, (span) => hasQuietZones(row, span))
+        : decodeDataBar14Symbol(row);
+}
+/** Decoders in the order they are tried. Each result has its internal span. */
 const DECODERS = [
     ['ean13', decodeEANFamily],
     ['upca', decodeEANFamily],
@@ -7911,9 +7973,9 @@ const DECODERS = [
     ['code128', decodeCode128],
     ['code11', decodeCode11Symbol],
     ['msi', decodeMSISymbol],
-    ['telepen', decodeTelepen],
-    ['telepennumeric', (row, options = {}) => decodeTelepen(row, { ...options, numeric: true })],
-    ['gs1databar14', decodeDataBar14Scanline],
+    ['telepen', decodeTelepenSymbol],
+    ['telepennumeric', (row, options = {}) => decodeTelepenSymbol(row, { ...options, numeric: true })],
+    ['gs1databar14', decodeDataBar14Row],
     ['code32', decodeCode32Symbol],
     ['pzn', decodePZNSymbol],
     ['code39', decodeCode39],
@@ -7967,22 +8029,6 @@ function withoutEANAddon(result) {
     const { addon, ...parent } = result;
     void addon;
     return parent;
-}
-/** @param {Uint8Array} row @returns {{x:number, width:number, quietZone:boolean}|null} */
-function cameraRowGeometry(row) {
-    let first = 0;
-    while (first < row.length && row[first] === 0)
-        first++;
-    if (first === row.length)
-        return null;
-    let last = row.length - 1;
-    while (last >= 0 && row[last] === 0)
-        last--;
-    return {
-        x: first,
-        width: last - first + 1,
-        quietZone: first >= 2 && row.length - 1 - last >= 2,
-    };
 }
 /**
  * Geometry of a symbol span, in image coordinates.
@@ -8166,7 +8212,7 @@ function decodeOneD(image, options = {}) {
         for (const pass of tryHarder ? [false, true] : [false]) {
             const scan = pass ? Uint8Array.from(row).reverse() : row;
             for (const [id, decoder] of active) {
-                let result = null;
+                let symbol = null;
                 try {
                     // Code 11 and MSI checks are optional in their base standards, but
                     // a camera frame cannot safely promote their short unchecked forms.
@@ -8174,16 +8220,15 @@ function decodeOneD(image, options = {}) {
                         || id === 'industrial2of5' || id === 'iata2of5' || id === 'datalogic2of5' || id === 'matrix2of5')
                         ? { ...options, checkDigit: true }
                         : options;
-                    result = decoder(scan, decoderOptions);
+                    symbol = decoder(scan, decoderOptions);
                 }
                 catch {
-                    result = null; // a malformed candidate is not an error
+                    symbol = null; // a malformed candidate is not an error
                 }
-                if (!result)
+                if (!symbol)
                     continue;
-                const { span: rowSpan, ...publicResult } = result;
-                const span = rowSpan;
-                result = publicResult;
+                const { span, ...publicResult } = symbol;
+                let result = publicResult;
                 if (enabled) {
                     if (isEANParentFormat(result.format)) {
                         const baseRequested = [...EAN_PARENT_FORMATS].some((format) => enabled.has(format));
@@ -8262,17 +8307,14 @@ function decodeOneD(image, options = {}) {
                 const addonKey = result.addon ? `:${result.addon.format}:${result.addon.text}` : '';
                 const key = `${result.format}:${result.text}${addonKey}`;
                 if (cameraProfile) {
-                    const geometry = span
-                        ? cameraSpanGeometry(scan, span, result.addon ? span.end : span.parentEnd, pass)
-                        : cameraRowGeometry(row);
+                    const geometry = cameraSpanGeometry(scan, span, result.addon ? span.end : span.parentEnd, pass);
                     // Do not promote partial row fragments from a camera frame.
-                    if (!geometry || !geometry.quietZone)
+                    if (!geometry.quietZone)
                         continue;
                     const candidates = cameraCandidates.get(key) ?? [];
                     // Rows support the same symbol only when their spans overlap.
-                    let candidate = candidates.find((entry) => !span ||
-                        (geometry.x < entry.geometry.x + entry.geometry.width &&
-                            entry.geometry.x < geometry.x + geometry.width));
+                    let candidate = candidates.find((entry) => geometry.x < entry.geometry.x + entry.geometry.width &&
+                        entry.geometry.x < geometry.x + geometry.width);
                     if (!candidate) {
                         candidate = {
                             result,
@@ -8357,6 +8399,7 @@ __exports.decodeStandard2of5 = decodeStandard2of5;
 __exports.decodeCode25 = decodeCode25;
 __exports.decodeFIM = decodeFIM;
 __exports.decodePlessey = decodePlessey;
+__exports.DECODERS = DECODERS;
 __exports.decodeOneD = decodeOneD;
 __exports.decodeOneDStrict = decodeOneDStrict;
 

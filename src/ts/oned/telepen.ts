@@ -283,7 +283,7 @@ function matchStop(row, start) {
   const tail = measured.counters[STOP_RUNS.length - 1];
   const terminal = measured.end >= row.length
     || tail >= unit * (STOP_RUNS[STOP_RUNS.length - 1] + TELEPEN_QUIET_ZONE_MODULES);
-  return { score, end: measured.end, terminal };
+  return { score, barsEnd: start + bars, terminal };
 }
 
 /** @param {Uint8Array} row @param {number} start @param {number[]} expected */
@@ -294,10 +294,16 @@ function findStart(row, start, expected) {
     if (!measured) continue;
     const score = runVariance(measured.counters, expected);
     if (Number.isFinite(score) && measured.end < row.length) {
-      return { end: measured.end, score };
+      return { start: index, end: measured.end, score };
     }
   }
   return null;
+}
+
+/** Find the first Telepen start glyph at or after `from`. */
+export function findTelepenStarts(row, from: number) {
+  const found = findStart(row, from, START_RUNS);
+  return found ? [found] : [];
 }
 
 /** @param {number[]} glyphs @returns {boolean} */
@@ -324,6 +330,8 @@ function decodeNumericGlyphs(glyphs) {
   return text;
 }
 
+type TelepenDecodeOptions = {numeric?: boolean, mode?: 'numeric'|'normal', telepenMode?: 'numeric'|'normal'};
+
 /**
  * Decode a Telepen scanline. The row must be binarized (1 = dark).
  *
@@ -332,11 +340,21 @@ function decodeNumericGlyphs(glyphs) {
  * @param {boolean} [options.numeric] Decode two-digit numeric glyphs.
  * @returns {{format:'telepen'|'telepennumeric', text:string, mode:'ascii'|'numeric'}|null}
  */
-export function decodeTelepen(row, options: {numeric?: boolean, mode?: 'numeric'|'normal', telepenMode?: 'numeric'|'normal'} = {}) {
-  const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
-  const start = findStart(row, 0, START_RUNS);
-  if (!start) return null;
+export function decodeTelepen(row, options: TelepenDecodeOptions = {}) {
+  const [start] = findTelepenStarts(row, 0);
+  const result = start ? decodeTelepenAt(row, start, options) : null;
+  if (!result) return null;
+  const { span, ...publicResult } = result;
+  void span;
+  return publicResult;
+}
 
+/**
+ * Decode a Telepen symbol from its start glyph. The internal span ends at the
+ * last bar, so it excludes the light run after Stop.
+ */
+export function decodeTelepenAt(row, start: {start: number, end: number}, options: TelepenDecodeOptions = {}) {
+  const numeric = options.numeric === true || options.mode === 'numeric' || options.telepenMode === 'numeric';
   const glyphs = [];
   let offset = start.end;
   for (let count = 0; count <= TELEPEN_MAX_LENGTH + 1; count++) {
@@ -344,14 +362,21 @@ export function decodeTelepen(row, options: {numeric?: boolean, mode?: 'numeric'
     if (stop?.terminal) {
       if (!validChecksum(glyphs)) return null;
       glyphs.pop();
+      const span = {
+        start: start.start,
+        end: stop.barsEnd,
+        parentEnd: stop.barsEnd,
+        moduleWidth: (start.end - start.start) / widthTotal(STOP_PATTERN),
+      };
       if (numeric) {
         const text = decodeNumericGlyphs(glyphs);
-        return text === null ? null : { format: 'telepennumeric', text, mode: 'numeric' };
+        return text === null ? null : { format: 'telepennumeric', text, mode: 'numeric', span };
       }
       return {
         format: 'telepen',
         text: glyphs.map((value) => String.fromCharCode(value)).join(''),
         mode: 'ascii',
+        span,
       };
     }
 
