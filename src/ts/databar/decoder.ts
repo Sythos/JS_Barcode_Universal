@@ -135,20 +135,25 @@ function scanlineRuns(row) {
   return runs;
 }
 
+/** Modules from the first dark bar to the last dark bar. */
+const SCANLINE_BAR_MODULES = 95;
+
 /**
- * Normalize a candidate's pixel runs to the 96 logical DataBar modules.
+ * Normalize a candidate's pixel runs to the 96 logical DataBar modules. The
+ * first light run includes the quiet zone, so it counts as one module and the
+ * other runs give the scale.
  * Rounding is followed by a small conservation pass so mild non-integer
  * scaling does not change the total symbol width.
  * @param {number[]} raw
  * @returns {number[]|null}
  */
-function normalizeScanlineWidths(raw) {
+function normalizeScanlineWidths([, ...raw]) {
   const total = raw.reduce((sum, width) => sum + width, 0);
   if (total <= 0) return null;
-  const scale = total / 96;
+  const scale = total / SCANLINE_BAR_MODULES;
   if (scale < 0.5) return null;
   const widths = raw.map((width) => Math.max(1, Math.round(width / scale)));
-  let delta = 96 - widths.reduce((sum, width) => sum + width, 0);
+  let delta = SCANLINE_BAR_MODULES - widths.reduce((sum, width) => sum + width, 0);
   while (delta !== 0) {
     if (delta > 0) {
       let index = 0;
@@ -167,7 +172,7 @@ function normalizeScanlineWidths(raw) {
     }
   }
   if (widths[0] !== 1 || widths[widths.length - 1] !== 1) return null;
-  return widths;
+  return [1, ...widths];
 }
 
 /** Build a 96-module row from normalized alternating runs. */
@@ -192,13 +197,32 @@ function matrixFromRuns(widths, darkFirst) {
  * @returns {{format:'gs1databar14', text:string, gtin:string, gs1:boolean, linkage:boolean, symbologyIdentifier:string, elements:Array}|null}
  */
 export function decodeDataBar14Scanline(row) {
+  const result = decodeDataBar14Symbol(row);
+  if (!result) return null;
+  const { span, ...publicResult } = result;
+  void span;
+  return publicResult;
+}
+
+/**
+ * Decode the first DataBar-14 candidate that `accepts` approves. The internal
+ * span starts at the first dark bar and ends at the last dark bar.
+ */
+export function decodeDataBar14Symbol(row, accepts = (_span) => true) {
   const runs = scanlineRuns(row);
-  for (let start = 0; start + 46 <= runs.length; start++) {
+  let lightStart = 0;
+  for (let start = 0; start + 46 <= runs.length; lightStart += runs[start].width, start++) {
     if (runs[start].dark) continue;
     const candidate = runs.slice(start, start + 46);
     if (start + 46 < runs.length && runs[start + 46].dark) continue;
     const widths = normalizeScanlineWidths(candidate.map((run) => run.width));
     if (!widths) continue;
+    const first = lightStart + runs[start].width;
+    const end = candidate.reduce((sum, run) => sum + run.width, lightStart);
+    const span = {
+      start: first, end, parentEnd: end, moduleWidth: (end - first) / SCANLINE_BAR_MODULES,
+    };
+    if (!accepts(span)) continue;
     try {
       const decoded = decodeDataBar14(matrixFromRuns(widths, false));
       return {
@@ -206,6 +230,7 @@ export function decodeDataBar14Scanline(row) {
         format: 'gs1databar14',
         gs1: true,
         elements: [{ ai: '01', value: decoded.gtin, fixed: true }],
+        span,
       };
     } catch {
       // Try the next light-run candidate in the scanline.

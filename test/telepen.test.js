@@ -29,9 +29,7 @@ test('Telepen Alpha round-trips the complete seven-bit payload range', () => {
   const payload = String.fromCharCode(...Array.from({ length: 128 }, (_, value) => value));
   const decoded = decodeTelepen(encodeTelepen(payload).getRow(0));
   assert.ok(decoded);
-  assert.equal(decoded.format, 'telepen');
-  assert.equal(decoded.mode, 'ascii');
-  assert.equal(decoded.text, payload);
+  assert.deepEqual(decoded, { format: 'telepen', text: payload, mode: 'ascii' });
 });
 
 test('Telepen Numeric supports digit pairs and digit-X pairs', () => {

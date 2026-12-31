@@ -29,11 +29,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  decode, encode, encodeCode11, encodeEAN13WithAddon, encodeMSI, listFormats, toImageData,
+  decode, encode, encodeCode11, encodeDataBar14, encodeEAN13WithAddon, encodeMSI, listFormats, toImageData,
 } from '../src/index.js';
 import { code25CheckDigit } from '../src/js/oned/code25.js';
 import { CODE128, CODE93 } from '../src/js/oned/patterns.js';
 import { PLESSEY_DIGIT_PATTERNS, plesseyCheckDigits } from '../src/js/oned/plessey.js';
+import { DECODERS } from '../src/js/oned/reader.js';
+import { TELEPEN_START_VALUE, telepenPattern } from '../src/js/oned/telepen.js';
 
 function raster(matrix, scale = 3) {
   return toImageData(matrix, { scale, margin: 6 });
@@ -609,4 +611,158 @@ test('camera profile reports a Code 39 check digit only when it tests one', () =
   });
   assert.equal(found[0].text, 'CODE39');
   assert.equal(found[0].quality.checksum, true);
+});
+
+const SPAN_MARGIN = 16;
+
+// Telepen ends with a light module after the last bar. DataBar-14 starts with
+// a light module before the first bar. `lead` and `trail` are the smallest
+// valid quiet zones in modules, measured from the bars.
+const telepenCase = (filter, format, text) => ({
+  formats: [filter], format, text, matrix: encode(text, { format }), first: 0, lead: 4, trail: 11,
+});
+const dataBarCase = (filter, variant, text = '00012345678905') => ({
+  formats: [filter], format: 'gs1databar14', text, matrix: encodeDataBar14(text, { variant }), first: 1, lead: 3, trail: 3,
+});
+
+const SPAN_CASES = [
+  ...['telepen', 'telepen-alpha'].map((filter) => telepenCase(filter, 'telepen', 'TELEPEN-z')),
+  ...['telepennumeric', 'telepen-numeric'].map((filter) => telepenCase(filter, 'telepennumeric', '00112738999X')),
+  ...['gs1databar14', 'databar', 'gs1-databar14'].flatMap((filter) =>
+    ['omnidirectional', 'truncated'].map((variant) => dataBarCase(filter, variant))),
+];
+
+/** Render with light runs of `left` and `right` modules between the bars and the strips. */
+function spanImage(entry, left, right, margin = SPAN_MARGIN) {
+  const full = toImageData(entry.matrix, { scale: STRIP_SCALE, margin });
+  // Keep at most six light modules above and below the symbol. The scan rows
+  // are far apart in a high image and can miss a truncated symbol.
+  const cut = Math.max(0, margin - 6) * STRIP_SCALE;
+  const source = {
+    data: full.data.slice(cut * full.width * 4, (full.height - cut) * full.width * 4),
+    width: full.width,
+    height: full.height - 2 * cut,
+  };
+  const x = (margin + entry.first) * STRIP_SCALE;
+  const width = (entry.matrix.width - 1) * STRIP_SCALE;
+  const image = darkStrips(source, {
+    left: left == null ? 0 : x - left * STRIP_SCALE,
+    right: right == null ? 0 : source.width - x - width - right * STRIP_SCALE,
+  });
+  return { image, x, width };
+}
+
+test('camera profile measures quiet zones next to Telepen and DataBar-14', () => {
+  for (const entry of SPAN_CASES) {
+    const { lead, trail } = entry;
+    for (const [left, right] of [[lead, null], [null, trail], [lead, trail], [12, 12]]) {
+      const { image, x, width } = spanImage(entry, left, right);
+      const label = `${entry.formats} ${left} ${right}`;
+      assertSymbol(image, entry, x, width, label);
+      // A mirrored image is read in reverse.
+      assertSymbol(mirror(image), entry, image.width - x - width, width, `${label} reversed`);
+    }
+  }
+});
+
+test('camera profile reads DataBar-14 with narrow and wide quiet zones', () => {
+  for (const variant of ['omnidirectional', 'truncated']) {
+    const entry = dataBarCase('gs1databar14', variant);
+    for (const margin of [1, 6, 40, 150]) {
+      const { image, x, width } = spanImage(entry, null, null, margin);
+      assertSymbol(image, entry, x, width, `${variant} ${margin}`);
+    }
+    for (const light of [3, 40, 140]) {
+      const { image, x, width } = spanImage(entry, light, light, 150);
+      assertSymbol(image, entry, x, width, `${variant} strips ${light}`);
+    }
+  }
+});
+
+test('camera profile rejects invalid Telepen and DataBar-14 symbols with strips', () => {
+  for (const entry of SPAN_CASES) {
+    const { lead, trail } = entry;
+    for (const [left, right] of [
+      [0, null], [1, null], [lead - 1, null], [null, 0], [null, 1], [null, trail - 1], [lead - 1, trail - 1],
+    ]) {
+      const { image } = spanImage(entry, left, right);
+      assert.deepEqual(camera(image, entry.formats), [], `${entry.formats} ${left} ${right}`);
+    }
+  }
+  for (const entry of SPAN_CASES.filter((value) => value.formats[0] === value.format)) {
+    for (let cut = 1; cut < entry.matrix.width / 2; cut += 3) {
+      for (const [left, right] of [[-cut, 12], [12, -cut]]) {
+        const { image } = spanImage(entry, left, right);
+        assert.deepEqual(camera(image, entry.formats), [], `${entry.formats} clipped ${left} ${right}`);
+      }
+    }
+    // One changed module in the middle of the symbol.
+    const damaged = entry.matrix.clone();
+    for (let y = 0; y < damaged.height; y++) damaged.flip(48, y);
+    const { image } = spanImage({ ...entry, matrix: damaged }, 12, 12);
+    assert.deepEqual(camera(image, entry.formats), [], `${entry.formats} damaged`);
+  }
+  let state = 0x12345678;
+  const noise = procedural(321, 90, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state >>> 24;
+  });
+  const checker = procedural(321, 90, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? 96 : 160);
+  for (const frame of [noise, checker]) {
+    assert.deepEqual(camera(darkStrips(frame, EDGES[2]), SPAN_CASES.flatMap((entry) => entry.formats)), []);
+  }
+});
+
+test('camera profile rejects wrong Telepen and DataBar-14 check values with strips', () => {
+  // Start, two data glyphs and then the check glyph, each 16 modules wide.
+  const alpha = replaceModules(encode('AB', { format: 'telepen' }), 3 * 16, telepenPattern(1));
+  const numeric = replaceModules(encode('1234', { format: 'telepennumeric' }), 3 * 16, telepenPattern(1));
+  // The left half of one symbol and the right half of a different symbol.
+  const dataBar = encodeDataBar14('00012345678905').clone();
+  const other = encodeDataBar14('09501101530003');
+  for (let y = 0; y < dataBar.height; y++) {
+    for (let x = 49; x < dataBar.width; x++) if (dataBar.get(x, y) !== other.get(x, y)) dataBar.flip(x, y);
+  }
+  for (const [format, matrix, first] of [['telepen', alpha, 0], ['telepennumeric', numeric, 0], ['gs1databar14', dataBar, 1]]) {
+    const { image } = spanImage({ matrix, first }, 12, 12);
+    assert.deepEqual(camera(image, [format]), [], format);
+    assert.deepEqual(camera(mirror(image), [format]), [], format);
+  }
+});
+
+test('camera profile skips a false start before Telepen and DataBar-14', () => {
+  for (const entry of SPAN_CASES) {
+    const margin = 60;
+    const { image, x, width } = spanImage(entry, null, null, margin);
+    // A Telepen start glyph that ends 12 modules before the symbol.
+    let bar = x - (12 + 13) * STRIP_SCALE;
+    [...telepenPattern(TELEPEN_START_VALUE)].slice(0, -1).forEach((modules, index) => {
+      const end = bar + Number(modules) * STRIP_SCALE;
+      for (let y = 0; index % 2 === 0 && y < image.height; y++) {
+        for (let i = bar; i < end; i++) image.data.set([0, 0, 0, 255], (y * image.width + i) * 4);
+      }
+      bar = end;
+    });
+    assertSymbol(image, entry, x, width, `${entry.formats}`);
+  }
+});
+
+test('camera profile with all 1D formats reads no false Telepen or DataBar-14 format', () => {
+  const linear = listFormats().filter((format) => format.canRead && format.kind === '1D')
+    .map((format) => format.id);
+  for (const entry of SPAN_CASES.filter((value) => value.formats[0] === value.format)) {
+    // The two Telepen modes have the same guards.
+    const allowed = entry.format.startsWith('telepen') ? ['telepen', 'telepennumeric'] : [entry.format];
+    const found = camera(spanImage(entry, 12, 12).image, [...linear, entry.format]).map((result) => result.format);
+    assert.ok(found.includes(entry.format), `${entry.format}: ${found}`);
+    assert.deepEqual(found.filter((format) => !allowed.includes(format)), [], `${entry.format}: ${found}`);
+  }
+});
+
+test('every decoder of the shared 1D path has a strip test', () => {
+  const tested = new Set([STRIP_CASES, START_PATTERN_CASES, NARROW_CASES, SPAN_CASES]
+    .flat().map((entry) => entry.formats[0]));
+  const identifiers = DECODERS.map(([id]) => id);
+  assert.equal(identifiers.length, 23);
+  assert.deepEqual(identifiers.filter((id) => !tested.has(id)), []);
 });

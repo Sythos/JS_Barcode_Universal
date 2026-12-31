@@ -41,6 +41,7 @@ import {
   encodeUPCAWithAddon,
   encodeUPCEWithAddon,
   encodeDataBar14,
+  decodeDataBar14Scanline,
   toImageData,
   listFormats,
 } from '../src/index.js';
@@ -198,6 +199,24 @@ test('GS1 DataBar-14 scanline decoding covers Omnidirectional and Truncated', ()
     assert.equal(result.gtin, '00012345678905');
     assert.equal(result.gs1, true);
     assert.deepEqual(result.elements, [{ ai: '01', value: '00012345678905', fixed: true }]);
+  }
+});
+
+test('GS1 DataBar-14 scanline decoding accepts each quiet zone width', () => {
+  const bars = encodeDataBar14('00012345678905').scale(3).getRow(0).slice(3);
+  // The widths are in pixels at three pixels for each module.
+  for (const light of [1, 3, 30, 300, 900]) {
+    const row = new Uint8Array(light + bars.length + light);
+    row.set(bars, light);
+    assert.deepEqual(decodeDataBar14Scanline(row), {
+      format: 'gs1databar14',
+      text: '00012345678905',
+      gtin: '00012345678905',
+      linkage: false,
+      symbologyIdentifier: ']e0',
+      gs1: true,
+      elements: [{ ai: '01', value: '00012345678905', fixed: true }],
+    }, `light run ${light}`);
   }
 });
 

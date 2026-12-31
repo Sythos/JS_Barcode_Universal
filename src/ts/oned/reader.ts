@@ -67,8 +67,8 @@ import {
   EAN2_PARITY, EAN5_PARITY, EAN_ADDON_START, EAN_ADDON_SEPARATOR,
   ean5Checksum,
 } from './addons.js';
-import { decodeDataBar14Scanline } from '../databar/decoder.js';
-import { decodeTelepen } from './telepen.js';
+import { decodeDataBar14Symbol } from '../databar/decoder.js';
+import { decodeTelepenAt, findTelepenStarts } from './telepen.js';
 import {
   CODE25_DIGIT_PATTERNS, CODE25_VARIANTS, CODE25_MAX_DIGITS,
   code25CheckDigit,
@@ -1869,6 +1869,23 @@ function decodeCodabarAt(row, start) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Telepen and GS1 DataBar-14
+ * ------------------------------------------------------------------ */
+
+function decodeTelepenSymbol(row, options: OneDDecodeOptions = {}) {
+  return decodeSeparatedSymbol(row, options,
+    (from) => findTelepenStarts(row, from),
+    (start) => decodeTelepenAt(row, start, options as { numeric?: boolean }));
+}
+
+/** The camera profile continues until a candidate has its quiet zones. */
+function decodeDataBar14Row(row, options: OneDDecodeOptions = {}) {
+  return options.profile === 'camera'
+    ? decodeDataBar14Symbol(row, (span) => hasQuietZones(row, span))
+    : decodeDataBar14Symbol(row);
+}
+
+/* ------------------------------------------------------------------ *
  * Public entry point
  * ------------------------------------------------------------------ */
 
@@ -1889,8 +1906,10 @@ type OneDDecodeResult = {
   [key: string]: unknown;
 };
 
-/** Decoders in the order they are tried. */
-const DECODERS: Array<[string, (row: Uint8Array, options?: OneDDecodeOptions) => OneDDecodeResult | null]> = [
+type OneDSymbol = OneDDecodeResult & { span: RowSpan };
+
+/** Decoders in the order they are tried. Each result has its internal span. */
+export const DECODERS: Array<[string, (row: Uint8Array, options?: OneDDecodeOptions) => OneDSymbol | null]> = [
   ['ean13', decodeEANFamily],
   ['upca', decodeEANFamily],
   ['ean8', decodeEAN8],
@@ -1898,9 +1917,9 @@ const DECODERS: Array<[string, (row: Uint8Array, options?: OneDDecodeOptions) =>
   ['code128', decodeCode128],
   ['code11', decodeCode11Symbol],
   ['msi', decodeMSISymbol],
-  ['telepen', decodeTelepen],
-  ['telepennumeric', (row, options = {}) => decodeTelepen(row, { ...options, numeric: true })],
-  ['gs1databar14', decodeDataBar14Scanline],
+  ['telepen', decodeTelepenSymbol],
+  ['telepennumeric', (row, options = {}) => decodeTelepenSymbol(row, { ...options, numeric: true })],
+  ['gs1databar14', decodeDataBar14Row],
   ['code32', decodeCode32Symbol],
   ['pzn', decodePZNSymbol],
   ['code39', decodeCode39],
@@ -1955,20 +1974,6 @@ function withoutEANAddon(result) {
   const { addon, ...parent } = result;
   void addon;
   return parent;
-}
-
-/** @param {Uint8Array} row @returns {{x:number, width:number, quietZone:boolean}|null} */
-function cameraRowGeometry(row) {
-  let first = 0;
-  while (first < row.length && row[first] === 0) first++;
-  if (first === row.length) return null;
-  let last = row.length - 1;
-  while (last >= 0 && row[last] === 0) last--;
-  return {
-    x: first,
-    width: last - first + 1,
-    quietZone: first >= 2 && row.length - 1 - last >= 2,
-  };
 }
 
 /**
@@ -2142,7 +2147,7 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
       const scan = pass ? Uint8Array.from(row).reverse() : row;
 
       for (const [id, decoder] of active) {
-        let result = null;
+        let symbol: OneDSymbol | null = null;
         try {
           // Code 11 and MSI checks are optional in their base standards, but
           // a camera frame cannot safely promote their short unchecked forms.
@@ -2150,14 +2155,13 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
             || id === 'industrial2of5' || id === 'iata2of5' || id === 'datalogic2of5' || id === 'matrix2of5')
             ? { ...options, checkDigit: true }
             : options;
-          result = decoder(scan, decoderOptions);
+          symbol = decoder(scan, decoderOptions);
         } catch {
-          result = null; // a malformed candidate is not an error
+          symbol = null; // a malformed candidate is not an error
         }
-        if (!result) continue;
-        const { span: rowSpan, ...publicResult } = result;
-        const span = rowSpan as RowSpan | undefined;
-        result = publicResult as OneDDecodeResult;
+        if (!symbol) continue;
+        const { span, ...publicResult } = symbol;
+        let result = publicResult as OneDDecodeResult;
         if (enabled) {
           if (isEANParentFormat(result.format)) {
             const baseRequested = [...EAN_PARENT_FORMATS].some((format) => enabled.has(format));
@@ -2188,7 +2192,7 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
             if (!enabled.has('code32') && !enabled.has('italian-pharmacode')) continue;
           } else if (result.format === 'pzn') {
             // The variant names are alternatives; the generic name accepts both.
-            if (!enabled.has('pzn') && !(result.pznVariant && enabled.has(result.pznVariant))) continue;
+            if (!enabled.has('pzn') && !(result.pznVariant && enabled.has(result.pznVariant as string))) continue;
           } else if (result.format === 'industrial2of5') {
             if (!enabled.has('industrial2of5') && !enabled.has('industrial-2-of-5')
               && !enabled.has('code2of5') && !enabled.has('standard2of5')
@@ -2210,16 +2214,14 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
         const addonKey = result.addon ? `:${result.addon.format}:${result.addon.text}` : '';
         const key = `${result.format}:${result.text}${addonKey}`;
         if (cameraProfile) {
-          const geometry = span
-            ? cameraSpanGeometry(scan, span, result.addon ? span.end : span.parentEnd, pass)
-            : cameraRowGeometry(row);
+          const geometry = cameraSpanGeometry(scan, span, result.addon ? span.end : span.parentEnd, pass);
           // Do not promote partial row fragments from a camera frame.
-          if (!geometry || !geometry.quietZone) continue;
+          if (!geometry.quietZone) continue;
           const candidates = cameraCandidates.get(key) ?? [];
           // Rows support the same symbol only when their spans overlap.
-          let candidate = candidates.find((entry) => !span ||
-            (geometry.x < entry.geometry.x + entry.geometry.width &&
-              entry.geometry.x < geometry.x + geometry.width));
+          let candidate = candidates.find((entry) =>
+            geometry.x < entry.geometry.x + entry.geometry.width &&
+              entry.geometry.x < geometry.x + geometry.width);
           if (!candidate) {
             candidate = {
               result,
