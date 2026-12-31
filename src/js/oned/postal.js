@@ -861,6 +861,51 @@ function groupBoxes(boxes) {
     });
     return [...groups.values()];
 }
+/**
+ * Join candidates that are pieces of the same broken bars. A scratch can be
+ * taller than a bar is wide, so compare its height with the symbol height.
+ * The input holds only candidates that do not decode. Thus, this pass cannot
+ * merge a readable symbol with its neighbour.
+ */
+function reconnectGroups(groups) {
+    const extents = groups.map((group) => group.reduce((extent, box) => ({ y0: Math.min(extent.y0, box.y0), y1: Math.max(extent.y1, box.y1) }), { y0: Infinity, y1: 0 }));
+    const parent = groups.map((_, index) => index);
+    const find = (index) => {
+        while (parent[index] !== index)
+            index = parent[index] = parent[parent[index]];
+        return index;
+    };
+    const entries = groups.flatMap((group, owner) => group.map((box) => ({ box, owner })));
+    entries.sort((a, b) => a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0);
+    for (let i = 0; i < entries.length; i++) {
+        const a = entries[i];
+        for (let j = i + 1; j < entries.length && entries[j].box.x0 < a.box.x1; j++) {
+            const b = entries[j];
+            const first = find(a.owner);
+            const second = find(b.owner);
+            if (first === second || !similarWidth(a.box.x1 - a.box.x0, b.box.x1 - b.box.x0))
+                continue;
+            const y0 = Math.min(extents[first].y0, extents[second].y0);
+            const y1 = Math.max(extents[first].y1, extents[second].y1);
+            const separation = Math.max(extents[first].y0, extents[second].y0) - Math.min(extents[first].y1, extents[second].y1);
+            // A larger separation is more than a quarter of the symbol height.
+            if (separation * 4 > y1 - y0)
+                continue;
+            parent[second] = first;
+            extents[first] = { y0, y1 };
+        }
+    }
+    const merged = new Map();
+    for (const { box, owner } of entries) {
+        const root = find(owner);
+        let group = merged.get(root);
+        if (!group)
+            merged.set(root, group = { owners: new Set(), boxes: [] });
+        group.owners.add(owner);
+        group.boxes.push(box);
+    }
+    return [...merged.values()].filter((group) => group.owners.size > 1).map((group) => group.boxes);
+}
 /** Extract bars and four-state profiles from one symbol candidate. */
 function classifyBars(group) {
     // The group is sorted by x0. Regions that share or touch columns form one bar.
@@ -953,15 +998,20 @@ export function decodePostal(image, options = {}) {
     const requested = options.formats?.map(canonicalFormat).filter((format) => format !== null);
     const formats = options.formats ? [...new Set(requested)] : POSTAL_FORMATS;
     const results = [];
-    for (const group of groupBoxes(boxes)) {
+    const read = (group) => {
         const bars = classifyBars(group);
         if (!bars || (options.profile === 'camera' && !hasQuietZones(image, bars)))
-            continue;
-        for (const result of decodeCandidate(bars, boxes, formats, options)) {
+            return false;
+        const found = decodeCandidate(bars, boxes, formats, options);
+        for (const result of found) {
             if (!results.some((item) => item.format === result.format && item.text === result.text))
                 results.push(result);
         }
-    }
+        return found.length > 0;
+    };
+    const unread = groupBoxes(boxes).filter((group) => !read(group));
+    // Second pass: use the height of each candidate to repair broken bars.
+    reconnectGroups(unread).forEach(read);
     return results;
 }
 function decodeCandidate(bars, boxes, formats, options) {
