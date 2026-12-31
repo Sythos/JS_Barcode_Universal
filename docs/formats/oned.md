@@ -357,7 +357,9 @@ empty result for a clipped symbol, a close optical tie or a failed check value.
 
 After the stop glyph, the Telepen reader requires a quiet zone of 10 modules or
 the edge of the row. It ignores dark content after this quiet zone. The camera
-profile also requires light pixels at both edges of the row.
+profile also requires a quiet zone before the start glyph. This quiet zone must be
+wider than the widest element of the symbol. Dark content can touch the edges of the
+row.
 
 The current camera rotation policy tries the fixed eight in-plane angles in
 45-degree steps where the format detector path supports them. It does not
