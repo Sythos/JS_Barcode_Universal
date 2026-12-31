@@ -99,6 +99,25 @@ module; a tiny symbol should be cropped or captured closer instead.
 | `hybrid` | Uneven camera lighting, glare and page falloff | More work, with a local threshold per block |
 | `auto` | General use | Uses the normal adaptive path and targeted global fallbacks where the decoder supports them |
 
+### Global retry for 2D and GS1 DataBar symbols
+
+The hybrid threshold can remove dark modules from a large, clean image. When the
+first read finds no result, `auto` and `hybrid` read the image one more time with
+the global threshold. This retry applies to these formats:
+
+- QR Code, Micro QR and Frame QR
+- PDF417 and Compact PDF417
+- Aztec Rune, MaxiCode and Han Xin
+- GS1 Composite
+- GS1 DataBar Stacked, Stacked Omnidirectional, Limited and Expanded
+
+The retry keeps the `formats` list and uses the same checks as the first read. An
+explicit `global` setting does not use this retry.
+
+Without a `formats` list, the retry does not include Frame QR. The QR Code retry
+reads the same symbol and reports it as `qr`. To get the Frame QR result, name
+`frameqr` in the `formats` list.
+
 ### Global retry for linear symbols
 
 In `auto` mode, `decode()` can read linear (1D) symbols a second time:

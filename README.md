@@ -1143,7 +1143,7 @@ and go faster), `tryHarder` (retry inverted, default `true`), `binarizer`
 (`'global' | 'hybrid' | 'auto'`). A `Result` carries at least `text` and `format`; QR results also
 carry `bytes`, `version` and `ecc`.
 
-For larger clean QR Code, PDF417 and MaxiCode rasters, `auto` and `hybrid` retain their primary local-threshold pass and retry once with the global threshold only when that pass finds no result. An explicit `binarizer: 'global'` request remains single-pass.
+For some 2D and GS1 DataBar formats, `auto` and `hybrid` retain their primary local-threshold pass and retry once with the global threshold only when that pass finds no result. See the [list of formats](docs/guides/image-pipeline.md#global-retry-for-2d-and-gs1-databar-symbols). An explicit `binarizer: 'global'` request remains single-pass.
 
 For linear symbols, `auto` can also retry the direct image once with the global threshold. See the [image pipeline guide](docs/guides/image-pipeline.md#global-retry-for-linear-symbols).
 
