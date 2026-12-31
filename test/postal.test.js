@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-import { decode, encode, listFormats, toImageData } from '../src/index.js';
+import { build } from 'esbuild';
+
+import { decode, encode, encodeIMB, EncodeError, listFormats, toImageData } from '../src/index.js';
 
 const cases = [
   ['postnet', '12345'],
@@ -54,6 +57,56 @@ test('Australia Post supports numeric customer data and strict payload guards', 
   assert.throws(() => encode('1234', { format: 'postnet' }), /5, 9, 11/);
   assert.throws(() => encode('0123456789012345678', { format: 'imb' }), /20, 25, 29 or 31/);
   assert.throws(() => encode('hello!', { format: 'rm4scc' }), /capital letters and digits/);
+});
+
+/** Compile the TypeScript source in memory and import it. */
+async function importTypeScript() {
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('../src/ts/index.ts', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    logLevel: 'silent',
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
+}
+
+test('IMb accepts only 0 to 4 as the second digit, in JavaScript and TypeScript', async () => {
+  const typescript = await importTypeScript();
+  const routes = ['', '01234', '012345678', '01234567891'];
+  for (const [name, api] of [['JavaScript', { decode, encode, encodeIMB, EncodeError, toImageData }], ['TypeScript', typescript]]) {
+    const writers = [
+      api.encodeIMB,
+      ...['imb', 'onecode', 'usps-onecode'].map((format) => (text) => api.encode(text, { format })),
+    ];
+    for (const route of routes) {
+      for (let second = 0; second <= 9; second++) {
+        for (const first of ['0', '9']) {
+          const text = `${first}${second}000000000000000000${route}`;
+          for (const write of writers) {
+            if (second > 4) {
+              assert.throws(() => write(text), (error) => error instanceof api.EncodeError
+                && /digit 2 must be from 0 to 4/.test(error.message), `${name} ${text}`);
+            } else {
+              const image = api.toImageData(write(text), { scale: 2, margin: 8, barHeight: 48 });
+              assert.deepEqual(api.decode(image, { formats: ['imb'] }), [{ format: 'imb', text, checkDigit: true }], `${name} ${text}`);
+            }
+          }
+        }
+      }
+    }
+    assert.throws(() => api.encode('15000000000000000000', { format: 'imb' }), api.EncodeError);
+  }
+});
+
+test('IMb reads the routing code when the short value has the same check sequence', () => {
+  for (const text of [
+    '0123456709498765432197498',
+    '01234567094987654321014830355',
+    '0123456709498765432186447138155',
+  ]) {
+    assert.deepEqual(read(rendered(text, 'imb'), 'imb'), [text]);
+  }
 });
 
 test('postal camera reads require quiet zones and reject damaged symbols', () => {
