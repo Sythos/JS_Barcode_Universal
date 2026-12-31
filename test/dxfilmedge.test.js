@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { decode, encode, toImageData } from '../src/index.js';
 import {
+  decodeDXFilmEdge,
   decodeDXFilmEdgeMatrix,
   encodeDXFilmEdge,
 } from '../src/js/oned/dxfilmedge.js';
@@ -188,6 +189,56 @@ test('DX Film Edge camera profile rejects dark objects inside the margins', () =
       assert.deepEqual(readFields(source, 'camera'), [], `camera x=${x}`);
     }
   }
+});
+
+test('DX Film Edge ignores a detached dark object near one end of the data track', () => {
+  for (const fields of CLUTTER_FIELDS) {
+    const image = rendered(encodeDXFilmEdge(fields), { margin: 16 });
+    const { left, right, top, bottom } = darkBounds(image);
+    const trackHeight = (bottom - top) / 2;
+    for (const gap of [1, 2]) {
+      for (const x of [left - gap - 8, right + gap]) {
+        assert.deepEqual(
+          readFields(paint(image, x, top + trackHeight, 8, trackHeight)),
+          [[fields.productCode, fields.generation, fields.frameNumber]],
+          `gap=${gap} x=${x}`,
+        );
+      }
+    }
+  }
+});
+
+test('DX Film Edge validates each tall clock band only one time', () => {
+  const matrix = encodeDXFilmEdge({ productCode: 79, generation: 7 });
+  // A symbol without margins fails the camera profile. Count the pixel reads.
+  const countReads = (trackHeight) => {
+    let count = 0;
+    const image = {
+      width: matrix.width * 2,
+      height: trackHeight * 2,
+      get(x, y) {
+        count++;
+        return matrix.get(Math.floor(x / 2), Math.floor(y / trackHeight));
+      },
+    };
+    assert.deepEqual(decodeDXFilmEdge(image, { profile: 'camera' }), []);
+    return count;
+  };
+  // Double height gives about double reads. Quadratic work gives four times the reads.
+  assert.ok(countReads(400) < countReads(200) * 3);
+});
+
+test('DX Film Edge finds a valid symbol below a rejected symbol in the same columns', () => {
+  const valid = encodeDXFilmEdge({ productCode: 79, generation: 7 });
+  const invalid = valid.clone();
+  invalid.flip(valid.width - 5, 1); // parity bit
+  // Rows 0 and 1 hold the invalid symbol, row 2 is light, rows 3 and 4 hold the valid symbol.
+  const image = {
+    width: valid.width,
+    height: 5,
+    get: (x, y) => (y < 2 ? invalid.get(x, y) : valid.get(x, y - 3)),
+  };
+  assert.deepEqual(decodeDXFilmEdge(image), [{ format: 'dxfilmedge', productCode: 79, generation: 7 }]);
 });
 
 test('DX Film Edge rejects clipped symbols and invalid track geometry', () => {

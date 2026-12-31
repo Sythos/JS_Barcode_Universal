@@ -254,6 +254,18 @@ function trackBand(image, span: DXFilmEdgeSpan, y: number, bits: string) {
   return { top, bottom };
 }
 
+/**
+ * True when the dark pixels in row `y` continue for half a module beyond one end
+ * of the symbol. A dark object after a light gap does not extend the track.
+ */
+function trackExtends(image, { left, right, length }: DXFilmEdgeSpan, y: number): boolean {
+  const reach = Math.ceil((right - left) / length / 2);
+  let before = 0, after = 0;
+  while (before < reach && image.get(left - 1 - before, y)) before++;
+  while (after < reach && image.get(right + after, y)) after++;
+  return before === reach || after === reach;
+}
+
 /** True when both sides of the symbol have a light margin inside the image. */
 function hasQuietZones(image, { left, right }: DXFilmEdgeSpan, top: number, bottom: number, margin: number): boolean {
   if (left < margin || image.width - right < margin) return false;
@@ -279,8 +291,7 @@ function decodeBesideClock(
   if (!result) return null;
 
   // The data track must end where the clock track ends.
-  const halfPitch = (span.right - span.left) / span.length / 2;
-  if (image.get(Math.floor(span.left - halfPitch), y) || image.get(Math.floor(span.right + halfPitch), y)) return null;
+  if (trackExtends(image, span, y)) return null;
 
   // The two tracks must touch and must have the same height.
   const track = trackBand(image, span, y, data);
@@ -308,12 +319,18 @@ function decodeBesideClock(
 export function decodeDXFilmEdge(image, options: DXFilmEdgeOptions = {}): DXFilmEdgeDecodeResult[] {
   if (!image || image.width < 1 || image.height < 2) return [];
   const camera = options.profile === 'camera';
+  // The end row of the last clock band for each span. All rows of one band give
+  // the same result, so the reader validates each band one time.
+  const bandEnds = new Map<string, number>();
 
   for (let y = 0; y < image.height; y++) {
     for (const span of findClockSpans(image, y)) {
+      const key = `${span.left}:${span.right}:${span.length}`;
+      if (y < bandEnds.get(key)) continue;
       const clock = sampleTrack(image, span, y);
       if (clock !== clockTrack(span.length)) continue;
       const band = trackBand(image, span, y, clock);
+      bandEnds.set(key, band.bottom);
       for (const side of [1, -1]) {
         const result = decodeBesideClock(image, span, clock, band, side, camera);
         if (result) return [result];
