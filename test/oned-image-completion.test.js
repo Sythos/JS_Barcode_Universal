@@ -29,6 +29,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BitMatrix,
   decode,
   decodeOneD,
   encode,
@@ -45,6 +46,7 @@ import {
   toImageData,
   listFormats,
 } from '../src/index.js';
+import { decodeMSI } from '../src/js/oned/index.js';
 
 function imageOf(matrix, scale = 3) {
   return toImageData(matrix, { scale, margin: 6 });
@@ -72,6 +74,50 @@ test('MSI/Plessey image decoding supports checked and unchecked payloads', () =>
 
   const single = resultFor(imageOf(encodeMSI('7')), ['msi']);
   assert.equal(single.text, '7');
+});
+
+/** Rotate an RGBA image by 180 degrees. */
+function rotate180({ data, width, height }) {
+  const rotated = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    rotated.set(data.subarray(i, i + 4), data.length - 4 - i);
+  }
+  return { data: rotated, width, height };
+}
+
+test('MSI image decoding returns no fragment of the same symbol', () => {
+  // The reversed row of 123456 contains a fragment that reads as 801.
+  for (const text of ['123456', '801', '7', '01', '3151128082']) {
+    for (const scale of [1, 2, 3, 4, 5]) {
+      for (const margin of [0, 12]) {
+        const upright = toImageData(encodeMSI(text), { scale, margin });
+        for (const [name, image] of [['0', upright], ['180', rotate180(upright)]]) {
+          const label = `${text}, scale ${scale}, margin ${margin}, rotation ${name}`;
+          const texts = (options) => decode(image, { formats: ['msi'], ...options }).map((hit) => hit.text);
+          assert.deepEqual(texts({}), [text], label);
+          if (name === '0') assert.deepEqual(texts({ tryHarder: false }), [text], label);
+        }
+      }
+    }
+  }
+});
+
+test('MSI scanline decoding rejects a start inside a symbol', () => {
+  const symbol = encodeMSI('123456').scale(4).getRow(0);
+  assert.equal(decodeMSI(symbol, { formats: ['msi'] })?.text, '123456');
+  assert.equal(decodeMSI(symbol.slice().reverse(), { formats: ['msi'] }), null);
+});
+
+test('MSI image decoding reads a symbol next to other dark content', () => {
+  const bars = encodeMSI('801').scale(4).getRow(0);
+  // A dark strip touches each image edge. The light gaps are three modules wide.
+  const row = new Uint8Array(4 + 12 + bars.length + 12 + 4);
+  row.fill(1, 0, 4);
+  row.set(bars, 16);
+  row.fill(1, row.length - 4);
+  const image = new BitMatrix(row.length, 20);
+  for (let y = 0; y < image.height; y++) row.forEach((dark, x) => { if (dark) image.set(x, y); });
+  assert.deepEqual(decodeOneD(image, { formats: ['msi'] }).map((hit) => hit.text), ['801']);
 });
 
 test('EAN-2 and EAN-5 use parent-bound format selection semantics', () => {
