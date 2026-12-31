@@ -324,6 +324,52 @@ function decodeFromStartGuard(row, options, decodeAt) {
   }
 }
 
+/**
+ * Decode a symbol from its start pattern. `findStarts` returns the candidates
+ * at the first matching position at or after `from`. The default profile reads
+ * only the first candidate. The camera profile continues until a candidate has
+ * its quiet zones.
+ */
+function decodeFromStartPattern(row, options, findStarts, decodeAt) {
+  let from = 0;
+  for (;;) {
+    const starts = findStarts(from);
+    if (starts.length === 0) return null;
+    for (const start of starts) {
+      const result = decodeAt(start);
+      if (options.profile !== 'camera') return result;
+      if (result && hasQuietZones(row, result.span)) return result;
+    }
+    from = starts[0].start;
+    while (row[from] === 1) from++;
+  }
+}
+
+/** Span of a symbol that has no supplement. */
+function symbolSpan(start: number, end: number, moduleWidth: number): RowSpan {
+  return { start, end, parentEnd: end, moduleWidth };
+}
+
+/** Mean width of the narrow elements of an n/w character. */
+function narrowWidth(counters: number[], bits: number) {
+  let total = 0;
+  let count = 0;
+  for (let i = 0; i < counters.length; i++) {
+    if (bits & (1 << (counters.length - 1 - i))) continue;
+    total += counters[i];
+    count++;
+  }
+  return total / count;
+}
+
+/** @param {object|null} result @returns {object|null} The result without its internal span. */
+function withoutSpan(result) {
+  if (!result) return null;
+  const { span, ...publicResult } = result;
+  void span;
+  return publicResult;
+}
+
 /* ------------------------------------------------------------------ *
  * EAN / UPC
  * ------------------------------------------------------------------ */
@@ -828,28 +874,36 @@ export function decodeMSI(row, options: OneDDecodeOptions = {}) {
  * Code 128
  * ------------------------------------------------------------------ */
 
+/** Find the start patterns A, B and C that come first at or after `from`. */
+function findCode128Starts(row, from) {
+  const starts = [];
+  for (const code of [CODE128_START_A, CODE128_START_B, CODE128_START_C]) {
+    const found = findGuard(row, from, CODE128_RUNS[code], false);
+    if (found) starts.push({ code, ...found });
+  }
+  // The sort is stable, so A comes before B and C at the same position.
+  starts.sort((a, b) => a.start - b.start);
+  return starts.filter((entry) => entry.start === starts[0].start);
+}
+
 /**
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeCode128(row) {
-  // Locate whichever start symbol appears first.
-  let start = null;
-  for (const startCode of [CODE128_START_A, CODE128_START_B, CODE128_START_C]) {
-    const found = findGuard(row, 0, CODE128_RUNS[startCode], false);
-    if (found && (!start || found.start < start.found.start)) {
-      start = { code: startCode, found };
-    }
-  }
-  if (!start) return null;
+function decodeCode128(row, options: OneDDecodeOptions = {}) {
+  return decodeFromStartPattern(row, options,
+    (from) => findCode128Starts(row, from),
+    (start) => decodeCode128At(row, start));
+}
 
+function decodeCode128At(row, start) {
   // Read every symbol up to the stop pattern first, and only then interpret
   // them. The symbol immediately before the stop is the checksum, and it is
   // indistinguishable from data while scanning — interpreting as we go would
   // append it to the text (a Code C checksum of 70 arrives as the digits
   // "70"). Collecting first makes dropping it exact rather than a guess.
   const values = [];
-  let offset = start.found.end;
+  let offset = start.end;
   const counters = new Array(6).fill(0);
   const stopCounters = new Array(7).fill(0);
 
@@ -931,6 +985,9 @@ function decodeCode128(row) {
   }
 
   if (text.length === 0) return null;
+  // The stop pattern ends with a bar, so the span excludes the light run.
+  const span = symbolSpan(start.start, offset + counterTotal(stopCounters),
+    (start.end - start.start) / 11);
   if (fnc1AtStart) {
     return {
       format: 'gs1128',
@@ -939,42 +996,62 @@ function decodeCode128(row) {
       symbologyIdentifier: ']C1',
       fnc1AtStart: true,
       fnc1Positions,
+      span,
     };
   }
-  return { format: 'code128', text };
+  return { format: 'code128', text, span };
 }
 
 /* ------------------------------------------------------------------ *
  * Code 39
  * ------------------------------------------------------------------ */
 
-/**
- * @param {Uint8Array} row
- * @param {object} options
- * @returns {{format: string, text: string} | null}
- */
-function decodeCode39(row, options: OneDDecodeOptions = {}) {
+/** Find the first '*' character at or after `from`. */
+function findCode39Starts(row, from) {
   const counters = new Array(9).fill(0);
-  let offset = 0;
-
-  // Find the '*' start character.
   const startBits = nwToBits(CODE39['*']);
-  let found = false;
+  let offset = from;
   while (offset < row.length) {
     while (offset < row.length && row[offset] !== 1) offset++;
     if (offset >= row.length) break;
     if (recordPattern(row, offset, counters)) {
-      if (toNarrowWidePattern(counters, 3) === startBits) { found = true; break; }
+      if (toNarrowWidePattern(counters, 3) === startBits) {
+        return [{
+          start: offset,
+          end: offset + counterTotal(counters),
+          moduleWidth: narrowWidth(counters, startBits),
+        }];
+      }
     }
     // Advance past this dark run and the following light run.
     while (offset < row.length && row[offset] === 1) offset++;
     while (offset < row.length && row[offset] === 0) offset++;
   }
-  if (!found) return null;
+  return [];
+}
 
-  let width = 0;
-  for (const c of counters) width += c;
-  offset += width;
+/**
+ * Read a Code 39 symbol and let `interpret` validate its payload.
+ *
+ * @param {Uint8Array} row
+ * @param {object} options
+ * @param {(text: string) => object|null} interpret
+ * @returns {object|null} The interpreted result with its internal span.
+ */
+function decodeCode39Symbol(row, options: OneDDecodeOptions, interpret) {
+  return decodeFromStartPattern(row, options,
+    (from) => findCode39Starts(row, from),
+    (start) => {
+      const base = decodeCode39At(row, start);
+      if (!base) return null;
+      const result = interpret(base.text);
+      return result && { ...result, span: symbolSpan(start.start, base.end, start.moduleWidth) };
+    });
+}
+
+function decodeCode39At(row, start) {
+  const counters = new Array(9).fill(0);
+  let offset = start.end;
 
   let text = '';
   for (;;) {
@@ -997,42 +1074,60 @@ function decodeCode39(row, options: OneDDecodeOptions = {}) {
   }
 
   if (text.length === 0) return null;
+  return { text, end: offset };
+}
 
-  if (options.checkDigit) {
-    const expected = text[text.length - 1];
-    const body = text.slice(0, -1);
-    let sum = 0;
-    for (const ch of body) sum += CODE39_CHECK_SET.indexOf(ch);
-    if (CODE39_CHECK_SET[sum % 43] !== expected) return null;
-    text = body;
-  }
+/**
+ * @param {Uint8Array} row
+ * @param {object} options
+ * @returns {{format: string, text: string} | null}
+ */
+function decodeCode39(row, options: OneDDecodeOptions = {}) {
+  return decodeCode39Symbol(row, options, (payload) => {
+    let text = payload;
+    if (options.checkDigit) {
+      const expected = text[text.length - 1];
+      const body = text.slice(0, -1);
+      let sum = 0;
+      for (const ch of body) sum += CODE39_CHECK_SET.indexOf(ch);
+      if (CODE39_CHECK_SET[sum % 43] !== expected) return null;
+      text = body;
+    }
+    return { format: 'code39', text };
+  });
+}
 
-  return { format: 'code39', text };
+function decodeCode32Symbol(row, options: OneDDecodeOptions = {}) {
+  return decodeCode39Symbol(row, options, (text) => {
+    const parsed = decodeCode32Payload(text);
+    return parsed
+      ? { format: 'code32', text: parsed.text, checkDigit: true }
+      : null;
+  });
+}
+
+function decodePZNSymbol(row, options: OneDDecodeOptions = {}) {
+  return decodeCode39Symbol(row, options, (text) => {
+    const parsed = decodePZNPayload(text);
+    return parsed
+      ? {
+        format: 'pzn',
+        text: parsed.text,
+        pznVariant: parsed.variant,
+        checkDigit: true,
+      }
+      : null;
+  });
 }
 
 /** Decode Italian Code 32 after validating its Code 39/base-32 payload. */
 export function decodeCode32(row) {
-  const base = decodeCode39(row);
-  if (!base) return null;
-  const parsed = decodeCode32Payload(base.text);
-  return parsed
-    ? { format: 'code32', text: parsed.text, checkDigit: true }
-    : null;
+  return withoutSpan(decodeCode32Symbol(row));
 }
 
 /** Decode PZN-7 or PZN-8 after validating its Code 39 payload/check digit. */
 export function decodePZN(row) {
-  const base = decodeCode39(row);
-  if (!base) return null;
-  const parsed = decodePZNPayload(base.text);
-  return parsed
-    ? {
-      format: 'pzn',
-      text: parsed.text,
-      pznVariant: parsed.variant,
-      checkDigit: true,
-    }
-    : null;
+  return withoutSpan(decodePZNSymbol(row));
 }
 
 /* ------------------------------------------------------------------ *
@@ -1043,11 +1138,17 @@ export function decodePZN(row) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeCode93(row) {
+function decodeCode93(row, options: OneDDecodeOptions = {}) {
   const startRuns = widthsToArray('111141');
-  const start = findGuard(row, 0, startRuns, false);
-  if (!start) return null;
+  return decodeFromStartPattern(row, options,
+    (from) => {
+      const found = findGuard(row, from, startRuns, false);
+      return found ? [found] : [];
+    },
+    (start) => decodeCode93At(row, start, startRuns, options));
+}
 
+function decodeCode93At(row, start, startRuns, options: OneDDecodeOptions) {
   let offset = start.end;
   const counters = new Array(6).fill(0);
   const values = [];
@@ -1096,7 +1197,15 @@ function decodeCode93(row) {
     if (key.length > 1) return null; // shift characters not expanded here
     text += key;
   }
-  return { format: 'code93', text };
+
+  // A one-module termination bar follows the stop pattern.
+  const moduleWidth = (start.end - start.start) / 9;
+  const barStart = offset + counterTotal(counters);
+  let end = barStart;
+  while (end < row.length && row[end] === 1) end++;
+  const bar = end - barStart;
+  if (options.profile === 'camera' && (bar === 0 || bar > 2 * moduleWidth)) return null;
+  return { format: 'code93', text, span: symbolSpan(start.start, end, moduleWidth) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1562,10 +1671,16 @@ export function decodePlessey(row) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeCodabar(row) {
+function decodeCodabar(row, options: OneDDecodeOptions = {}) {
+  return decodeFromStartPattern(row, options,
+    (from) => findCodabarStarts(row, from),
+    (start) => decodeCodabarAt(row, start));
+}
+
+/** Find the first start character at or after `from`. */
+function findCodabarStarts(row, from) {
   const counters = new Array(7).fill(0);
-  let offset = 0;
-  let startChar = null;
+  let offset = from;
 
   while (offset < row.length) {
     while (offset < row.length && row[offset] !== 1) offset++;
@@ -1575,16 +1690,23 @@ function decodeCodabar(row) {
         ? toNarrowWidePattern(counters, 3)
         : toNarrowWidePattern(counters, 2);
       const ch = CODABAR_BITS[bits];
-      if (ch && CODABAR_START_STOP.includes(ch)) { startChar = ch; break; }
+      if (ch && CODABAR_START_STOP.includes(ch)) {
+        return [{
+          start: offset,
+          end: offset + counterTotal(counters),
+          moduleWidth: narrowWidth(counters, bits),
+        }];
+      }
     }
     while (offset < row.length && row[offset] === 1) offset++;
     while (offset < row.length && row[offset] === 0) offset++;
   }
-  if (!startChar) return null;
+  return [];
+}
 
-  let w = 0;
-  for (const c of counters) w += c;
-  offset += w;
+function decodeCodabarAt(row, start) {
+  const counters = new Array(7).fill(0);
+  let offset = start.end;
 
   let text = '';
   for (;;) {
@@ -1610,7 +1732,7 @@ function decodeCodabar(row) {
   }
 
   if (text.length === 0) return null;
-  return { format: 'codabar', text };
+  return { format: 'codabar', text, span: symbolSpan(start.start, offset, start.moduleWidth) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1646,8 +1768,8 @@ const DECODERS: Array<[string, (row: Uint8Array, options?: OneDDecodeOptions) =>
   ['telepen', decodeTelepen],
   ['telepennumeric', (row, options = {}) => decodeTelepen(row, { ...options, numeric: true })],
   ['gs1databar14', decodeDataBar14Scanline],
-  ['code32', decodeCode32],
-  ['pzn', decodePZN],
+  ['code32', decodeCode32Symbol],
+  ['pzn', decodePZNSymbol],
   ['code39', decodeCode39],
   ['code93', decodeCode93],
   ['industrial2of5', decodeIndustrial2of5],
@@ -1995,6 +2117,17 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
         ...options,
         cameraRotation: candidate.rotation,
       }));
+    }
+  }
+
+  // FIM has no check character. A camera FIM read on the rows of a Code 128
+  // symbol is a fragment of that symbol.
+  if (cameraProfile) {
+    const code128 = results.filter((result) => result.format === 'code128' || result.format === 'gs1128');
+    for (let i = results.length - 1; i >= 0; i--) {
+      const { format, bounds } = results[i];
+      if (format === 'fim' && code128.some((other) => bounds.y < other.bounds.y + other.bounds.height &&
+          other.bounds.y < bounds.y + bounds.height)) results.splice(i, 1);
     }
   }
 

@@ -31,6 +31,7 @@ import test from 'node:test';
 import {
   decode, encode, encodeCode11, encodeEAN13WithAddon, encodeMSI, listFormats, toImageData,
 } from '../src/index.js';
+import { CODE128, CODE93 } from '../src/js/oned/patterns.js';
 
 function raster(matrix, scale = 3) {
   return toImageData(matrix, { scale, margin: 6 });
@@ -323,4 +324,134 @@ test('camera profile rejects invalid quiet zones, clipped symbols and noise with
     return state >>> 24;
   });
   assert.deepEqual(camera(darkStrips(noise, EDGES[2]), STRIP_CASES.flatMap((entry) => entry.formats)), []);
+});
+
+const START_PATTERN_CASES = [
+  { formats: ['code128'], format: 'code128', text: 'ABC-123456', matrix: encode('ABC-123456', { format: 'code128' }) },
+  { formats: ['gs1128'], format: 'gs1128', text: '(01)09501101530003', matrix: encode('(01)09501101530003', { format: 'gs1128' }) },
+  { formats: ['code39'], format: 'code39', text: 'CODE-39', matrix: encode('CODE-39', { format: 'code39' }) },
+  { formats: ['code32'], format: 'code32', text: '01234567', matrix: encode('01234567', { format: 'code32' }) },
+  { formats: ['italian-pharmacode'], format: 'code32', text: '01234567', matrix: encode('01234567', { format: 'code32' }) },
+  { formats: ['pzn'], format: 'pzn', text: '123456', matrix: encode('123456', { format: 'pzn' }) },
+  { formats: ['pzn7'], format: 'pzn', text: '123456', matrix: encode('123456', { format: 'pzn' }) },
+  { formats: ['pzn8'], format: 'pzn', text: '1234567', matrix: encode('1234567', { format: 'pzn', pzn8: true }) },
+  { formats: ['code93'], format: 'code93', text: 'CODE93', matrix: encode('CODE93', { format: 'code93' }) },
+  { formats: ['codabar'], format: 'codabar', text: '40156', matrix: encode('40156', { format: 'codabar' }) },
+];
+
+test('camera profile measures quiet zones next to Code 128, Code 39, Code 93 and Codabar', () => {
+  for (const entry of START_PATTERN_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    const width = entry.matrix.width * STRIP_SCALE;
+    for (const edges of EDGES) {
+      const image = darkStrips(source, edges);
+      const label = `${entry.formats} ${JSON.stringify(edges)}`;
+      assertSymbol(image, entry, STRIP_MARGIN, width, label);
+      // A mirrored image is read in reverse.
+      assertSymbol(mirror(image), entry, source.width - STRIP_MARGIN - width, width, `${label} reversed`);
+    }
+  }
+});
+
+test('camera profile skips a dark object before the quiet zone', () => {
+  const margin = 14;
+  const offset = margin * STRIP_SCALE;
+  for (const entry of START_PATTERN_CASES) {
+    const source = toImageData(entry.matrix, { scale: STRIP_SCALE, margin });
+    // Bars of about one module. The last bar ends four modules before the symbol.
+    for (const bars of [[5], [6], [7, 5]]) {
+      const data = Uint8ClampedArray.from(source.data);
+      for (const bar of bars) {
+        for (let y = 0; y < source.height; y++) {
+          for (let x = offset - bar * STRIP_SCALE; x < offset - (bar - 1) * STRIP_SCALE; x++) {
+            data.set([0, 0, 0, 255], (y * source.width + x) * 4);
+          }
+        }
+      }
+      const image = { data, width: source.width, height: source.height };
+      assertSymbol(image, entry, offset, entry.matrix.width * STRIP_SCALE, `${entry.formats} ${bars}`);
+    }
+  }
+});
+
+test('camera profile rejects invalid start-pattern symbols with strips', () => {
+  for (const entry of START_PATTERN_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    for (const size of [STRIP_MARGIN, STRIP_MARGIN - 2 * STRIP_SCALE, STRIP_MARGIN - 3 * STRIP_SCALE + 1]) {
+      for (const edges of [{ left: size }, { right: size }, { left: size, right: size }]) {
+        assert.deepEqual(camera(darkStrips(source, edges), entry.formats), [],
+          `${entry.formats} ${JSON.stringify(edges)}`);
+      }
+    }
+    const third = Math.floor(source.width / 3);
+    for (const edges of [{ left: CLEAR_STRIP, right: third }, { left: third, right: CLEAR_STRIP }]) {
+      assert.deepEqual(camera(darkStrips(source, edges), entry.formats), [], `${entry.formats} clipped`);
+    }
+  }
+  let state = 0x12345678;
+  const noise = procedural(321, 90, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state >>> 24;
+  });
+  assert.deepEqual(camera(darkStrips(noise, EDGES[2]), START_PATTERN_CASES.flatMap((entry) => entry.formats)), []);
+});
+
+// Replace one symbol character with a different valid character.
+function replaceModules(matrix, start, pattern) {
+  const copy = matrix.clone();
+  let x = start;
+  for (let i = 0; i < pattern.length; i++) {
+    for (let k = 0; k < Number(pattern[i]); k++, x++) {
+      for (let y = 0; y < copy.height; y++) {
+        if (i % 2 === 0) copy.set(x, y);
+        else copy.unset(x, y);
+      }
+    }
+  }
+  return copy;
+}
+
+test('camera profile rejects wrong Code 128 and Code 93 check characters with strips', () => {
+  const code128 = encode('AB', { format: 'code128' });
+  // Start, two data characters and then the checksum.
+  const badChecksum = replaceModules(code128, 3 * 11, CODE128[0]);
+  const code93 = encode('AB', { format: 'code93' });
+  // Start, two data characters and then the check characters C and K.
+  const badC = replaceModules(code93, 3 * 9, CODE93['0']);
+  const badK = replaceModules(code93, 4 * 9, CODE93['0']);
+  for (const [format, matrix] of [['code128', badChecksum], ['code93', badC], ['code93', badK]]) {
+    for (const edges of EDGES) {
+      const image = darkStrips(raster(matrix, STRIP_SCALE), edges);
+      assert.deepEqual(camera(image, [format]), []);
+      assert.deepEqual(camera(mirror(image), [format]), []);
+    }
+  }
+});
+
+// Code 32 and PZN symbols are also valid Code 39 symbols.
+function assertNoFalseFormat(found, entry, label) {
+  const allowed = new Set([entry.format]);
+  if (entry.format === 'code32' || entry.format === 'pzn') allowed.add('code39');
+  const formats = found.map((result) => result.format);
+  assert.ok(formats.includes(entry.format), `${label}: ${formats}`);
+  assert.deepEqual(formats.filter((format) => !allowed.has(format)), [], `${label}: ${formats}`);
+}
+
+test('camera profile with all 1D formats reads no false start-pattern format', () => {
+  const linear = listFormats().filter((format) => format.canRead && format.kind === '1D')
+    .map((format) => format.id);
+  for (const entry of START_PATTERN_CASES) {
+    for (const edges of [{}, EDGES[2]]) {
+      const image = darkStrips(raster(entry.matrix, STRIP_SCALE), edges);
+      assertNoFalseFormat(camera(image, linear), entry, `${entry.formats} ${JSON.stringify(edges)}`);
+    }
+  }
+});
+
+test('camera profile with all readable formats reads no false start-pattern format', () => {
+  // A module of one pixel keeps the 2D detectors fast.
+  for (const entry of START_PATTERN_CASES.filter((value) => value.formats[0] === value.format)) {
+    const image = toImageData(entry.matrix, { scale: 1, margin: 4, barHeight: 8 });
+    assertNoFalseFormat(camera(image), entry, `${entry.formats}`);
+  }
 });
