@@ -4136,16 +4136,20 @@ function japanDataValues(value) {
         throw new EncodeError('Japan Post: payload expands to more than 20 data groups');
     return values;
 }
+/** Return the check value (0 to 18) that makes the sum of all groups a multiple of 19. */
+function japanCheckValue(data) {
+    let sum = 0;
+    for (const item of data)
+        sum += item;
+    return (19 - (sum % 19)) % 19;
+}
 /** Encode Japan Post. The check and padding groups are generated automatically. */
 function encodeJapanPost(value) {
     const values = japanDataValues(value);
-    let checksum = 0;
     const data = [...values];
     while (data.length < 20)
         data.push(14);
-    for (const item of data)
-        checksum += item;
-    const check = 19 - (checksum % 19);
+    const check = japanCheckValue(data);
     const states = [...fourStatePattern('31')];
     for (const item of data)
         states.push(...fourStatePattern(JAPAN_PATTERNS[item]));
@@ -4468,12 +4472,7 @@ function decodeJapanStates(states) {
         values.push(value);
     }
     const check = JAPAN_PATTERNS.indexOf(patternKey(states, 62, 3));
-    if (check < 1 || check > 19)
-        return null;
-    let sum = 0;
-    for (const value of values)
-        sum += value;
-    if (19 - (sum % 19) !== check)
+    if (check < 0 || check > 18 || check !== japanCheckValue(values))
         return null;
     const text = [];
     for (let i = 0; i < values.length; i++) {
