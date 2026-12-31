@@ -559,6 +559,10 @@ preserved for MSI and reliably stripped for Code 11 when its C/K grammar is unam
 reader keeps Pharmacode write-only because its unframed narrow/wide grammar is not safe for
 unrestricted image autodetection.
 
+The MSI reader rejects a candidate that starts inside a symbol. When dark content is before the
+symbol, the light gap must be wider than the widest element of the symbol. A gap that reaches the
+image edge has no minimum width.
+
 ### Telepen
 
 Telepen is available from the `oned` subpath and the root dispatcher. The default

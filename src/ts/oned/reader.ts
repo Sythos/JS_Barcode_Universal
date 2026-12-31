@@ -357,6 +357,17 @@ function widestRun(row, from: number, to: number) {
 }
 
 /**
+ * Check that the light run before a symbol is wider than each of its elements.
+ * A light run that reaches the edge of the row has no minimum width.
+ */
+function hasSeparatedStart(row, span: RowSpan) {
+  let from = span.start;
+  while (from > 0 && row[from - 1] === 0) from--;
+  if (from === 0) return true;
+  return span.start - from > widestRun(row, span.start, span.end) + span.moduleWidth / 2;
+}
+
+/**
  * `decodeFromStartPattern` for symbols with wide elements. Such an element can
  * be as wide as the minimum quiet zone. In the camera profile the leading light
  * run must thus be wider than each element, or a fragment that starts after a
@@ -366,12 +377,7 @@ function decodeSeparatedSymbol(row, options, findStarts, decodeAt) {
   return decodeFromStartPattern(row, options, findStarts, (start) => {
     const result = decodeAt(start);
     if (!result || options.profile !== 'camera') return result;
-    const { span } = result;
-    let from = span.start;
-    while (from > 0 && row[from - 1] === 0) from--;
-    if (from === 0) return result;
-    const widest = widestRun(row, span.start, span.end);
-    return span.start - from > widest + span.moduleWidth / 2 ? result : null;
+    return hasSeparatedStart(row, result.span) ? result : null;
   });
 }
 
@@ -892,13 +898,20 @@ export function decodeMSI(row, options: OneDDecodeOptions = {}) {
   return withoutSpan(decodeMSISymbol(row, options));
 }
 
+/**
+ * The start pattern also matches a bar and a space inside a reversed symbol.
+ * Each profile thus rejects a candidate that has no separate start.
+ */
 function decodeMSISymbol(row, options: OneDDecodeOptions = {}) {
-  return decodeSeparatedSymbol(row, options,
+  return decodeFromStartPattern(row, options,
     (from) => {
       const found = findGuard(row, from, [2, 1], false);
       return found ? [found] : [];
     },
-    (start) => decodeMSIAt(row, start, options));
+    (start) => {
+      const result = decodeMSIAt(row, start, options);
+      return result && hasSeparatedStart(row, result.span) ? result : null;
+    });
 }
 
 /** Measure the elements of an MSI symbol that starts at `start` and holds `digits`. */
