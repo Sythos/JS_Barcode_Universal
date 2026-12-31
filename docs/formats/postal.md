@@ -208,6 +208,16 @@ and a complete, coherent symbol. Postal decoding uses the supported fixed
 orientation retry policy; it does not promise arbitrary projective distortion,
 curved media, severe glare or multiple overlapping symbols.
 
+The reader finds each symbol candidate before it measures the quiet zones. The
+limits are:
+
+- The quiet zone is two bar widths on each side of the candidate.
+- The reader ignores separate dark objects outside this zone.
+- A dark object inside this zone makes the candidate invalid.
+- The reader can return more than one separate symbol from one image.
+- KIX has no guard bars or check digit. The reader rejects a KIX candidate if
+  another bar is less than eight bar widths away.
+
 ## Aliases and result ids
 
 | Alias | Canonical result id |
