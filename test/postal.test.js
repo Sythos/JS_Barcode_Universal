@@ -112,8 +112,8 @@ function read(image, format, profile) {
 }
 
 test('every postal format ignores dark clutter outside its quiet zones', () => {
-  const left = ({ top }) => [[0, top + 10, 20, 30], [30, top, 2, 2]];
-  const right = ({ top, width }) => [[width - 20, top + 10, 20, 30], [width - 32, top, 2, 2]];
+  const left = ({ left: x, top }) => [[0, top + 10, 20, 30], [30, top, 2, 2], [x - 6, top + 10, 1, 1]];
+  const right = ({ right: x, top, width }) => [[width - 20, top + 10, 20, 30], [width - 32, top, 2, 2], [x + 5, top + 10, 1, 1]];
   const clutter = {
     left,
     right,
@@ -182,4 +182,32 @@ test('postal reader returns each separate symbol in one image', () => {
     data.set(second.data.subarray(y * second.width * 4, (y + 1) * second.width * 4), (y * width + first.width) * 4);
   }
   assert.deepEqual(read({ data, width, height: first.height }, 'postnet'), ['12345', '54321']);
+});
+
+/**
+ * Draw one pixel for each module column and five pixel rows. The tracker rows
+ * of a four-state symbol then occupy one pixel.
+ */
+function lowResolution(text, format) {
+  const matrix = encode(text, { format });
+  const margin = 4;
+  const rows = 5;
+  const width = matrix.width + margin * 2;
+  const height = rows + margin * 2;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  for (let y = 0; y < rows; y++) {
+    const source = Math.floor(((y + 0.5) * matrix.height) / rows);
+    for (let x = 0; x < matrix.width; x++) {
+      if (matrix.get(x, source)) data.fill(0, ((y + margin) * width + x + margin) * 4, ((y + margin) * width + x + margin) * 4 + 3);
+    }
+  }
+  return { data, width, height };
+}
+
+test('postal reader keeps tracker bars that are one pixel', () => {
+  for (const [format, text] of formats.filter(([id]) => ['rm4scc', 'kix', 'auspost', 'imb'].includes(id))) {
+    for (const profile of [undefined, 'camera']) {
+      assert.deepEqual(read(lowResolution(text, format), format, profile), [text], `${format} ${profile}`);
+    }
+  }
 });

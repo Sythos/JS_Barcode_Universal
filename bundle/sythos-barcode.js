@@ -4637,8 +4637,9 @@ function connectedBoxes(image) {
         }
         above = current;
     }
-    // Single isolated pixels are noise. A camera quiet zone still sees them.
-    const result = boxes.filter((box, label) => parent[label] === label && (box.x1 - box.x0 > 1 || box.y1 - box.y0 > 1));
+    // Keep single pixels because a low-resolution tracker bar can be one pixel.
+    // The candidate grouping separates these bars from isolated noise.
+    const result = boxes.filter((_, label) => parent[label] === label);
     return result.length > MAX_COMPONENTS ? null : result;
 }
 function similarWidth(a, b) {
