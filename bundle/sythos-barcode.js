@@ -24025,23 +24025,30 @@ const CODE16K_START_WIDTHS = Object.freeze([
     Object.freeze([1, 1, 3, 2]), Object.freeze([1, 2, 3, 1]),
     Object.freeze([1, 1, 1, 4]), Object.freeze([3, 1, 1, 2]),
 ]);
-/** Return the canonical mode number used by the first symbol character. */
+/**
+ * Return the canonical mode number used by the first symbol character.
+ *
+ * A GS1 request selects mode 3 or 4 for an omitted mode, B or C. It agrees
+ * with the numeric modes 3 and 4. Mode A and the numeric modes 0, 1 and 2
+ * have no GS1 meaning, so they conflict with the request.
+ *
+ * @throws {EncodeError} If the mode is invalid or conflicts with the GS1 request.
+ */
 function code16kModeNumber(mode, gs1 = false) {
     if (mode === undefined)
         return gs1 ? 3 : 1;
-    if (typeof mode === 'string') {
-        if (mode === 'A')
-            return 0;
-        if (mode === 'B')
-            return gs1 ? 3 : 1;
-        if (mode === 'C')
-            return gs1 ? 4 : 2;
+    if (mode === 'B')
+        return gs1 ? 3 : 1;
+    if (mode === 'C')
+        return gs1 ? 4 : 2;
+    const resolved = mode === 'A' ? 0 : mode;
+    if (!Number.isInteger(resolved) || resolved < 0 || resolved > 6) {
         throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
     }
-    if (!Number.isInteger(mode) || mode < 0 || mode > 6) {
-        throw new EncodeError('Code 16K: mode must be A, B, C or an integer in 0..6');
+    if (gs1 && resolved < 3) {
+        throw new EncodeError(`Code 16K: mode ${mode} does not support GS1 data; use mode B, C, 3 or 4`);
     }
-    return mode;
+    return resolved;
 }
 /** Resolve the initial Code 128 set and whether the first data value is FNC1. */
 function code16kModeInfo(mode, gs1 = false) {
