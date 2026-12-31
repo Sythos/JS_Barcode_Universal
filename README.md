@@ -209,9 +209,13 @@ partial, structurally inconsistent or low-confidence value is emitted to the cal
 finite in-plane retry policy, not a guarantee for arbitrary perspective, curved media, severe
 occlusion or multi-symbol scenes.
 
-For EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 32, PZN, Code 93 and Codabar, the
-profile measures the quiet zones next to the symbol.
+For EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 32, PZN, Code 93, Codabar, ITF,
+the 2 of 5 formats, Code 11, MSI, Plessey and FIM, the profile measures the quiet zones next to
+the symbol.
 A dark area that ends a quiet zone must be at least three modules and three pixels away.
+FIM and Plessey need at least 8 pixels.
+For ITF, the 2 of 5 formats, Code 11, MSI and Plessey, the leading quiet zone must also be wider
+than the widest element of the symbol.
 `bounds` describes the symbol and its accepted supplement.
 
 Camera-profile 1D results add `confidence` (0–1), `bounds`, `rotation`, and

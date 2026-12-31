@@ -31,7 +31,9 @@ import test from 'node:test';
 import {
   decode, encode, encodeCode11, encodeEAN13WithAddon, encodeMSI, listFormats, toImageData,
 } from '../src/index.js';
+import { code25CheckDigit } from '../src/js/oned/code25.js';
 import { CODE128, CODE93 } from '../src/js/oned/patterns.js';
+import { PLESSEY_DIGIT_PATTERNS, plesseyCheckDigits } from '../src/js/oned/plessey.js';
 
 function raster(matrix, scale = 3) {
   return toImageData(matrix, { scale, margin: 6 });
@@ -454,4 +456,157 @@ test('camera profile with all readable formats reads no false start-pattern form
     const image = toImageData(entry.matrix, { scale: 1, margin: 4, barHeight: 8 });
     assertNoFalseFormat(camera(image), entry, `${entry.formats}`);
   }
+});
+
+const withCheck = { checkDigit: true };
+
+function symbolCase(format, text, matrix, filters = [format]) {
+  return filters.map((filter) => ({ formats: [filter], format, text, matrix }));
+}
+
+const code25 = (format, text = '1234567') => encode(text, { format, ...withCheck });
+
+const NARROW_CASES = [
+  ...symbolCase('itf', '12345678', encode('12345678', { format: 'itf' })),
+  ...symbolCase('itf', '15400141288763', encode('1540014128876', { format: 'itf14' }), ['itf14']),
+  ...symbolCase('itf6', '123457', encode('12345', { format: 'itf6' })),
+  ...symbolCase('industrial2of5', '1234567', code25('industrial2of5'),
+    ['industrial2of5', 'industrial-2-of-5', 'code2of5', 'standard2of5', 'standard-2-of-5']),
+  ...symbolCase('iata2of5', '1234567', code25('iata2of5'), ['iata2of5', 'iata-2-of-5']),
+  ...symbolCase('datalogic2of5', '1234567', code25('datalogic2of5'),
+    ['datalogic2of5', 'data-logic-2-of-5', 'chinapost', 'china-post']),
+  ...symbolCase('matrix2of5', '1234567', code25('matrix2of5'), ['matrix2of5', 'matrix-2-of-5']),
+  ...symbolCase('code11', '12345', encodeCode11('12345', withCheck)),
+  ...symbolCase('msi', '1234567', encodeMSI('1234567', withCheck)),
+  ...symbolCase('plessey', '9F0C2', encode('9F0C2', { format: 'plessey' })),
+  ...['A', 'B', 'C', 'D', 'E'].flatMap((type) => symbolCase('fim', type, encode(type, { format: 'fim' }),
+    ['fim', 'facing-identification-mark'])),
+];
+
+test('camera profile measures quiet zones next to 2 of 5, Code 11, MSI, Plessey and FIM', () => {
+  for (const entry of NARROW_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    const width = entry.matrix.width * STRIP_SCALE;
+    for (const edges of EDGES) {
+      const image = darkStrips(source, edges);
+      const label = `${entry.formats} ${entry.text} ${JSON.stringify(edges)}`;
+      assertSymbol(image, entry, STRIP_MARGIN, width, label);
+      // A mirrored image is read in reverse.
+      assertSymbol(mirror(image), entry, source.width - STRIP_MARGIN - width, width, `${label} reversed`);
+    }
+  }
+});
+
+test('camera profile rejects invalid narrow-element symbols with strips', () => {
+  for (const entry of NARROW_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    for (const size of [STRIP_MARGIN, STRIP_MARGIN - 2 * STRIP_SCALE, STRIP_MARGIN - 3 * STRIP_SCALE + 1]) {
+      for (const edges of [{ left: size }, { right: size }, { left: size, right: size }]) {
+        assert.deepEqual(camera(darkStrips(source, edges), entry.formats), [],
+          `${entry.formats} ${entry.text} ${JSON.stringify(edges)}`);
+      }
+    }
+    // Cut at many positions, so that some cuts are in a wide space.
+    for (let cut = STRIP_MARGIN + STRIP_SCALE; cut < source.width / 2; cut += STRIP_SCALE) {
+      for (const edges of [{ left: cut, right: CLEAR_STRIP }, { left: CLEAR_STRIP, right: cut }]) {
+        const image = darkStrips(source, edges);
+        assert.deepEqual(camera(image, entry.formats), [],
+          `${entry.formats} ${entry.text} clipped ${JSON.stringify(edges)}`);
+      }
+    }
+  }
+  let state = 0x12345678;
+  const noise = procedural(321, 90, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state >>> 24;
+  });
+  const checker = procedural(321, 90, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? 96 : 160);
+  const filters = NARROW_CASES.flatMap((entry) => entry.formats);
+  assert.deepEqual(camera(darkStrips(noise, EDGES[2]), filters), []);
+  for (const format of ['fim', 'plessey']) {
+    for (const frame of [noise, checker]) {
+      assert.deepEqual(camera(darkStrips(frame, EDGES[2]), [format]), [], format);
+    }
+  }
+});
+
+test('camera profile rejects wrong check values of 2 of 5, Code 11, MSI and Plessey with strips', () => {
+  const wrong = (text) => `${text}${(code25CheckDigit(text) + 1) % 10}`;
+  const cases = ['industrial2of5', 'iata2of5', 'datalogic2of5', 'matrix2of5']
+    .map((format) => [format, encode(wrong('1234567'), { format })]);
+  // The C check of 12345 is 5 and the MSI check of 1234567 is 4.
+  cases.push(['code11', encodeCode11('123456', { checkDigit: false })]);
+  cases.push(['msi', encodeMSI('12345670', { checkDigit: false })]);
+  // Start, data digits and then the two check characters, each 16 modules wide.
+  const plessey = encode('12', { format: 'plessey' });
+  const [c1] = plesseyCheckDigits([1, 2]);
+  cases.push(['plessey', replaceModules(plessey, 3 * 16, PLESSEY_DIGIT_PATTERNS[(c1 + 1) % 16])]);
+  for (const [format, matrix] of cases) {
+    for (const edges of EDGES) {
+      const image = darkStrips(raster(matrix, STRIP_SCALE), edges);
+      assert.deepEqual(camera(image, [format]), [], format);
+      assert.deepEqual(camera(mirror(image), [format]), [], format);
+    }
+  }
+});
+
+test('camera profile skips a dark object before the quiet zone of a narrow-element symbol', () => {
+  const margin = 20;
+  const offset = margin * STRIP_SCALE;
+  for (const entry of NARROW_CASES) {
+    const source = toImageData(entry.matrix, { scale: STRIP_SCALE, margin });
+    // Bars of one module that end six modules before the symbol.
+    for (const bars of [[7], [9, 7], [13, 11, 9, 7]]) {
+      const data = Uint8ClampedArray.from(source.data);
+      for (const bar of bars) {
+        for (let y = 0; y < source.height; y++) {
+          for (let x = offset - bar * STRIP_SCALE; x < offset - (bar - 1) * STRIP_SCALE; x++) {
+            data.set([0, 0, 0, 255], (y * source.width + x) * 4);
+          }
+        }
+      }
+      const image = { data, width: source.width, height: source.height };
+      assertSymbol(image, entry, offset, entry.matrix.width * STRIP_SCALE, `${entry.formats} ${bars}`);
+    }
+  }
+});
+
+test('camera profile with all formats reads no false narrow-element format', () => {
+  const linear = listFormats().filter((format) => format.canRead && format.kind === '1D')
+    .map((format) => format.id);
+  for (const entry of NARROW_CASES.filter((value) => value.formats[0] === value.format)) {
+    // ITF-6 symbols are also valid ITF symbols.
+    const allowed = entry.format === 'itf6' ? ['itf', 'itf6'] : [entry.format];
+    for (const [image, formats] of [
+      [raster(entry.matrix, STRIP_SCALE), linear],
+      [darkStrips(raster(entry.matrix, STRIP_SCALE), EDGES[2]), linear],
+      // A module of one pixel keeps the 2D detectors fast.
+      [toImageData(entry.matrix, { scale: 1, margin: 10, barHeight: 8 }), readable],
+    ]) {
+      const found = camera(image, formats).map((result) => result.format);
+      const label = `${entry.formats} ${entry.text}: ${found}`;
+      assert.ok(found.includes(entry.format), label);
+      assert.deepEqual(found.filter((format) => !allowed.includes(format)), [], label);
+    }
+  }
+});
+
+test('the FIM filter reads no part of a GS1-128 symbol', () => {
+  for (const serial of ['0003', '0110', '0217', '0324', '0385', '0407']) {
+    const matrix = encode(`(01)0950110153${serial}`, { format: 'gs1128' });
+    const image = raster(matrix, STRIP_SCALE);
+    assert.deepEqual(decode(image, { formats: ['fim'] }), [], serial);
+    assert.deepEqual(camera(image, ['fim']), [], serial);
+  }
+});
+
+test('camera profile reports a Code 39 check digit only when it tests one', () => {
+  const image = raster(encode('CODE39', { format: 'code39' }), STRIP_SCALE);
+  assert.equal(camera(image, ['code39'])[0].quality.checksum, null);
+  const checked = raster(encode('CODE39', { format: 'code39', checkDigit: true }), STRIP_SCALE);
+  const found = decode(checked, {
+    formats: ['code39'], profile: 'camera', binarizer: 'global', checkDigit: true,
+  });
+  assert.equal(found[0].text, 'CODE39');
+  assert.equal(found[0].quality.checksum, true);
 });
