@@ -5679,6 +5679,11 @@ function clockTrack(length) {
         return '1111101010101010101010101010111';
     return null;
 }
+// Run widths of each clock track: 5 dark modules, single modules, 3 dark modules.
+const CLOCK_WIDTHS = [SHORT_LENGTH, LONG_LENGTH].map((length) => ({
+    length,
+    widths: clockTrack(length).match(/1{2,}|0|1/g).map((run) => run.length),
+}));
 function toBits(value, width) {
     let bits = '';
     for (let shift = width - 1; shift >= 0; shift--)
@@ -5793,68 +5798,136 @@ function decodeDXFilmEdgeMatrix(matrix) {
         return null;
     return decodeFromBits(decodeTrack(matrix, 0), decodeTrack(matrix, 1));
 }
+/** Find every run sequence in one image row that has the shape of a clock track. */
+function findClockSpans(image, y) {
+    // edges[i] to edges[i + 1] is one run. Even runs are dark, odd runs are light.
+    const edges = [];
+    let dark = false;
+    for (let x = 0; x < image.width; x++) {
+        if (image.get(x, y) !== dark) {
+            edges.push(x);
+            dark = !dark;
+        }
+    }
+    if (dark)
+        edges.push(image.width);
+    const spans = [];
+    for (const { length, widths } of CLOCK_WIDTHS) {
+        for (let first = 0; first + widths.length < edges.length; first += 2) {
+            const left = edges[first];
+            const right = edges[first + widths.length];
+            const pitch = (right - left) / length;
+            if (pitch < 1)
+                continue;
+            const tolerance = pitch / 2 + 0.5;
+            if (widths.every((width, i) => Math.abs(edges[first + i + 1] - edges[first + i] - width * pitch) < tolerance)) {
+                spans.push({ left, right, length });
+            }
+        }
+    }
+    return spans;
+}
+/** Sample one pixel row at the module centres of a symbol span. */
+function sampleTrack(image, { left, right, length }, y) {
+    const pitch = (right - left) / length;
+    let bits = '';
+    for (let i = 0; i < length; i++)
+        bits += image.get(Math.floor(left + (i + 0.5) * pitch), y) ? '1' : '0';
+    return bits;
+}
+/** Return the rows `[top, bottom)` around `y` that give the same module samples. */
+function trackBand(image, span, y, bits) {
+    let top = y, bottom = y + 1;
+    while (top > 0 && sampleTrack(image, span, top - 1) === bits)
+        top--;
+    while (bottom < image.height && sampleTrack(image, span, bottom) === bits)
+        bottom++;
+    return { top, bottom };
+}
+/**
+ * True when the dark pixels in row `y` continue for half a module beyond one end
+ * of the symbol. A dark object after a light gap does not extend the track.
+ */
+function trackExtends(image, { left, right, length }, y) {
+    const reach = Math.ceil((right - left) / length / 2);
+    let before = 0, after = 0;
+    while (before < reach && image.get(left - 1 - before, y))
+        before++;
+    while (after < reach && image.get(right + after, y))
+        after++;
+    return before === reach || after === reach;
+}
+/** True when both sides of the symbol have a light margin inside the image. */
+function hasQuietZones(image, { left, right }, top, bottom, margin) {
+    if (left < margin || image.width - right < margin)
+        return false;
+    for (let y = top; y < bottom; y++) {
+        for (let x = 0; x < margin; x++) {
+            if (image.get(left - 1 - x, y) || image.get(right + x, y))
+                return false;
+        }
+    }
+    return true;
+}
+/** Validate the data track above (`side` -1) or below (`side` 1) one clock band. */
+function decodeBesideClock(image, span, clock, band, side, camera) {
+    const clockHeight = band.bottom - band.top;
+    const half = Math.floor(clockHeight / 2);
+    const y = side > 0 ? band.bottom + half : band.top - 1 - half;
+    if (y < 0 || y >= image.height)
+        return null;
+    const data = sampleTrack(image, span, y);
+    const result = decodeFromBits(clock, data);
+    if (!result)
+        return null;
+    // The data track must end where the clock track ends.
+    if (trackExtends(image, span, y))
+        return null;
+    // The two tracks must touch and must have the same height.
+    const track = trackBand(image, span, y, data);
+    const tolerance = Math.max(1, clockHeight / 4);
+    const gap = side > 0 ? track.top - band.bottom : band.top - track.bottom;
+    if (gap > tolerance || Math.abs(track.bottom - track.top - clockHeight) > tolerance)
+        return null;
+    if (camera) {
+        const top = Math.min(band.top, track.top);
+        const bottom = Math.max(band.bottom, track.bottom);
+        // The margin on each side is two track heights.
+        if (!hasQuietZones(image, span, top, bottom, Math.ceil(bottom - top)))
+            return null;
+    }
+    return result;
+}
 /**
  * Locate and decode one DX film edge symbol in a clean binary raster at
- * arbitrary pixel scale: the whole image is expected to contain exactly the
- * symbol's two track bands (clock above data, or reversed) against a light
- * background, the same "clean, bounded" contract as this SDK's other
- * structurally strict detectors. Returns `[]` if not found.
+ * arbitrary pixel scale. The reader finds the clock track (above the data
+ * track, or below it) by its run widths. It takes the symbol bounds from that
+ * track only, so dark objects apart from the symbol have no effect. The camera
+ * profile also requires a light margin on each side of the symbol. Returns
+ * `[]` if not found.
  */
 function decodeDXFilmEdge(image, options = {}) {
     if (!image || image.width < 1 || image.height < 2)
         return [];
-    // The clock and data tracks are two adjacent rows with no gap between
-    // them (unlike e.g. PostBar's separated symbols), so they form one
-    // contiguous dark region, not two. Find the overall bounding box, then
-    // split it into two equal vertical bands rather than looking for a gap.
-    let minX = image.width, maxX = -1, minY = image.height, maxY = -1;
+    const camera = options.profile === 'camera';
+    // The end row of the last clock band for each span. All rows of one band give
+    // the same result, so the reader validates each band one time.
+    const bandEnds = new Map();
     for (let y = 0; y < image.height; y++) {
-        for (let x = 0; x < image.width; x++) {
-            if (image.get(x, y)) {
-                if (x < minX)
-                    minX = x;
-                if (x > maxX)
-                    maxX = x;
-                if (y < minY)
-                    minY = y;
-                if (y > maxY)
-                    maxY = y;
+        for (const span of findClockSpans(image, y)) {
+            const key = `${span.left}:${span.right}:${span.length}`;
+            if (y < bandEnds.get(key))
+                continue;
+            const clock = sampleTrack(image, span, y);
+            if (clock !== clockTrack(span.length))
+                continue;
+            const band = trackBand(image, span, y, clock);
+            bandEnds.set(key, band.bottom);
+            for (const side of [1, -1]) {
+                const result = decodeBesideClock(image, span, clock, band, side, camera);
+                if (result)
+                    return [result];
             }
-        }
-    }
-    if (maxX < minX || maxY < minY)
-        return [];
-    const rowHeight = (maxY - minY + 1) / 2;
-    if (rowHeight < 1)
-        return [];
-    if (options.profile === 'camera') {
-        const leftQuiet = minX >= rowHeight * 2;
-        const rightQuiet = image.width - 1 - maxX >= rowHeight * 2;
-        if (!leftQuiet || !rightQuiet)
-            return [];
-    }
-    const bands = [
-        { start: minY, end: minY + rowHeight },
-        { start: minY + rowHeight, end: maxY + 1 },
-    ];
-    const rowCentres = bands.map((b) => (b.start + b.end - 1) / 2);
-    const span = maxX - minX + 1;
-    for (const length of [SHORT_LENGTH, LONG_LENGTH]) {
-        const pitch = span / length;
-        if (pitch < 1)
-            continue;
-        const tracks = rowCentres.map((cy) => {
-            let bits = '';
-            for (let i = 0; i < length; i++) {
-                const cx = Math.round(minX + (i + 0.5) * pitch);
-                bits += image.get(Math.min(cx, image.width - 1), Math.round(cy)) ? '1' : '0';
-            }
-            return bits;
-        });
-        for (const [clock, data] of [[tracks[0], tracks[1]], [tracks[1], tracks[0]]]) {
-            const result = decodeFromBits(clock, data);
-            if (result)
-                return [result];
         }
     }
     return [];
