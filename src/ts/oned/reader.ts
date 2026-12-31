@@ -1767,7 +1767,8 @@ export function decodeOneD(image, options: OneDDecodeOptions = {}) {
     const postbarResults = decodePostBar(image, { profile: cameraProfile ? 'camera' : undefined });
     for (const result of postbarResults) {
       if (enabled && !enabled.has(result.format)) continue;
-      const key = `${result.format}:${result.postalCode}:${result.machineId ?? ''}:${result.customerInfo ?? ''}`;
+      const key = `${result.format}:${result.countryCode ?? ''}:${result.postalCode}:${result.addressLocator ?? ''}:`
+        + `${result.machineId ?? ''}:${result.customerInfo ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
       results.push({ ...result, row: postalRow });

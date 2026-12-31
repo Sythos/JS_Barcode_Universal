@@ -102,8 +102,10 @@ For camera capture, opt into the stricter profile:
 const hits = decode(cameraFrame, { formats: ['postbarc10'], profile: 'camera' });
 ```
 
-The camera profile requires a measurable quiet zone on both sides of the
-bars, the same requirement as the rest of the postal family. PostBar
+The camera profile requires a quiet zone of two bar widths on both sides of
+each symbol. The reader ignores dark pixels outside this zone. When the image
+contains other dark marks, the space between two bars must be less than two bar
+widths. PostBar
 decoding does not promise arbitrary projective distortion, curved media,
 severe glare or multiple overlapping symbols.
 
