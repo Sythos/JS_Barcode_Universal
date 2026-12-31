@@ -25,6 +25,27 @@ than being guessed. Payloads are seven-bit ASCII (or equivalent byte values
 from 0 through 127), and an empty or oversized payload is rejected before a
 large matrix is allocated.
 
+### Modes and GS1 data
+
+The `mode` and `gs1` options select the mode of the symbol. A GS1 symbol has one
+leading FNC1. The reader reports it with the identifier `]K1` and `gs1: true`.
+
+| `mode` | Without `gs1: true` | With `gs1: true` |
+|---|---|---|
+| Omitted | Mode 1 | Mode 3, GS1 |
+| `'A'` or `0` | Mode 0 | `EncodeError` |
+| `'B'` | Mode 1 | Mode 3, GS1 |
+| `'C'` | Mode 2 | Mode 4, GS1 |
+| `1` | Mode 1 | `EncodeError` |
+| `2` | Mode 2 | `EncodeError` |
+| `3` | Mode 3, GS1 | Mode 3, GS1 |
+| `4` | Mode 4, GS1 | Mode 4, GS1 |
+| `5` or `6` | `EncodeError` | `EncodeError` |
+
+A numeric mode is the exact mode of the symbol. The writer does not change it.
+Modes 2 and 4 start in data set C. They require an even number of digits, 2 or
+more, at the start of the payload.
+
 ## Write and decode a matrix
 
 ```js
