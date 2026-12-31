@@ -363,7 +363,7 @@ the image edges. These rules apply:
 - Telepen needs 10 modules after the stop glyph, or the image edge.
 - For ITF, the 2 of 5 formats, Code 11, MSI, Plessey and Telepen, a leading
   quiet zone that ends at a dark object must be wider than the widest element
-  of the symbol.
+  of the symbol. For MSI, this rule applies to each profile.
 
 The postal, PostBar and DX Film Edge readers have their own quiet-zone rules.
 
