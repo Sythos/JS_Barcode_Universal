@@ -87,16 +87,36 @@ The postal, PostBar and DX Film Edge readers have their own quiet-zone rules.
 `bounds` contains the symbol and its accepted EAN-2 or EAN-5 supplement. It
 does not contain the quiet zones or the dark objects outside them.
 
-The 2D readers have no camera quiet-zone check at the image edges. A dark
-strip near an image edge has the same effect in the default profile and in the
-camera profile:
+The 2D readers have no camera quiet-zone check at the image edges. No 2D reader
+rejects a decoded symbol because of a dark strip near an image edge.
 
-- The QR, Micro QR, Sythos Canvas QR, Data Matrix, Aztec, Aztec Rune, PDF417,
-  Codablock-F and Code 16K readers find the symbol between dark strips.
-- The Compact PDF417, MicroPDF417, rMQR, MaxiCode, DotCode, Han Xin and GS1
-  Composite readers need an isolated symbol.
-- The GS1 DataBar Stacked, Stacked Omnidirectional, Limited and Expanded
-  readers also need an isolated symbol.
+### Review result for each 2D format
+
+Each result is the same in the default profile and in the camera profile. It is
+also the same for a strip at the left edge, the right edge and both edges.
+
+| Format | Result with dark strips |
+|---|---|
+| `qr` | Finds the symbol |
+| `microqr` | Finds the symbol |
+| `frameqr` | Finds the symbol |
+| `datamatrix` | Finds the symbol |
+| `aztec` | Finds the symbol |
+| `aztecrune` | Finds the symbol |
+| `pdf417` | Finds the symbol |
+| `codablockf` | Finds the symbol |
+| `code16k` | Finds the symbol |
+| `compactpdf417` | Needs an isolated symbol |
+| `micropdf417` | Needs an isolated symbol |
+| `rmqr` | Needs an isolated symbol |
+| `maxicode` | Needs an isolated symbol |
+| `dotcode` | Needs an isolated symbol |
+| `hanxin` | Needs an isolated symbol |
+| `gs1composite` | Needs an isolated symbol |
+| `gs1databar-stacked` | Needs an isolated symbol |
+| `gs1databar-stacked-omnidirectional` | Needs an isolated symbol |
+| `gs1databar-limited` | Needs an isolated symbol |
+| `gs1databar-expanded` | Needs an isolated symbol |
 
 For a reader that needs an isolated symbol, crop the image to the symbol and
 its quiet zone before the read.
