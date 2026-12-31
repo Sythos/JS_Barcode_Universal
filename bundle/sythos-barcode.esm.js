@@ -1,5 +1,5 @@
 /*!
- * Sythos Barcode Suite v1.6.15
+ * Sythos Barcode Suite v1.6.16
  *
  * MIT License
  *
@@ -30384,7 +30384,7 @@ function decodeStrict(image, options = {}) {
     return results[0];
 }
 /** Library version, matching package.json. */
-const VERSION = '1.6.15';
+const VERSION = '1.6.16';
 
 __exports.listFormats = listFormats;
 __exports.encode = encode;
