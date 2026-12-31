@@ -80,6 +80,20 @@ function grainy(matrix) {
 
 const grainyEan = () => grainy(encode(EAN_TEXT, { format: 'ean13' }));
 
+// Wide bars that fill the full image height. No scan row is near a horizontal
+// bar edge, so the hybrid threshold loses the bar centres in each row. The
+// camera profile reads many rows, so it needs this case.
+function solidBars() {
+  const scale = 16;
+  const image = toImageData(encode('A', { format: 'code128' }), { scale, margin: 10, barHeight: 160 });
+  const edge = 10 * scale * image.width * 4;
+  return {
+    data: image.data.slice(edge, image.data.length - edge),
+    width: image.width,
+    height: image.height - 20 * scale,
+  };
+}
+
 function stack(top, bottom) {
   const width = Math.max(top.width, bottom.width);
   const height = top.height + bottom.height;
@@ -130,9 +144,13 @@ test('auto retries 1D decoding with the global threshold', () => {
   assert.equal(decodeStrict(image, EAN_ONLY).text, EAN_TEXT);
 });
 
-test('the 1D global retry applies the camera profile checks', () => {
-  const results = decode(grainyEan(), { ...EAN_ONLY, profile: 'camera' });
-  assert.deepEqual(summary(results), [`ean13:${EAN_TEXT}`]);
+test('the camera profile uses the 1D global retry in auto mode only', () => {
+  const image = solidBars();
+  const options = { formats: ['code128'], profile: 'camera' };
+
+  assert.deepEqual(decode(image, { ...options, binarizer: 'hybrid' }), [], 'the auto pass misses');
+  const results = decode(image, options);
+  assert.deepEqual(summary(results), ['code128:A']);
   assert.ok(results[0].confidence > 0);
   assert.ok(results[0].bounds);
 });
@@ -143,7 +161,6 @@ test('explicit hybrid and global settings do not use the auto-only 1D retry', ()
   const global = { ...EAN_ONLY, binarizer: 'global' };
 
   assert.deepEqual(decode(image, hybrid), []);
-  assert.deepEqual(decode(image, { ...hybrid, profile: 'camera' }), []);
   assert.deepEqual(summary(decode(image, global)), [`ean13:${EAN_TEXT}`]);
 });
 
