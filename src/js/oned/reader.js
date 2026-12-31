@@ -48,7 +48,7 @@
  */
 import { NotFoundError } from '../core/errors.js';
 import { EAN_L, EAN_G, EAN_R, EAN13_PARITY, UPCE_PARITY, CODE39, CODE39_CHECK_SET, CODE93, CODE93_VALUES, CODE128, CODE128_START_A, CODE128_START_B, CODE128_START_C, CODE128_STOP, CODE128_FNC1, CODE128_CODE_A, CODE128_CODE_B, CODE128_CODE_C, CODE128_SHIFT, ITF, CODABAR, CODABAR_START_STOP, CODE11, CODE11_START_STOP, } from './patterns.js';
-import { ean13CheckDigit, upceToUpcaBody, decodeCode32Payload, decodePZNPayload, } from './writers.js';
+import { ean13CheckDigit, upceToUpcaBody, decodeCode32Payload, decodePZNPayload, msiCheckDigit, } from './writers.js';
 import { EAN2_PARITY, EAN5_PARITY, ean5Checksum, } from './addons.js';
 import { decodeDataBar14Symbol } from '../databar/decoder.js';
 import { decodeTelepenAt, findTelepenStarts } from './telepen.js';
@@ -838,17 +838,7 @@ function finalizeMSI(encoded, requested) {
     if (encoded.length < 2)
         return null;
     const body = encoded.slice(0, -1);
-    let odd = '';
-    for (let i = body.length - 1; i >= 0; i -= 2)
-        odd = body[i] + odd;
-    const doubled = String(Number(odd) * 2);
-    let sum = 0;
-    for (const ch of doubled)
-        sum += Number(ch);
-    for (let i = body.length - 2; i >= 0; i -= 2)
-        sum += Number(body[i]);
-    const expected = String((10 - (sum % 10)) % 10);
-    return encoded.endsWith(expected) ? body : null;
+    return encoded.endsWith(String(msiCheckDigit(body))) ? body : null;
 }
 /**
  * Decode MSI/Plessey from one binarized scanline.

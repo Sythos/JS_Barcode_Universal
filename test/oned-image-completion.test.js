@@ -28,6 +28,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import {
   decode,
   decodeOneD,
@@ -72,6 +74,51 @@ test('MSI/Plessey image decoding supports checked and unchecked payloads', () =>
 
   const single = resultFor(imageOf(encodeMSI('7')), ['msi']);
   assert.equal(single.text, '7');
+});
+
+/** Compile the TypeScript source in memory and import it. */
+async function importTypeScript() {
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('../src/ts/index.ts', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    write: false,
+    logLevel: 'silent',
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
+}
+
+test('MSI uses the exact modulo-10 check digit at all lengths, in JavaScript and TypeScript', async () => {
+  // Each check digit is a fixed value. It does not come from the writer.
+  const cases = [
+    ['0', '0'], ['7', '5'], ['12', '5'], ['1234567', '4'], ['0012345', '5'],
+    ['7992739871', '3'],
+    ['9'.repeat(30), '0'], ['9'.repeat(31), '1'], ['9'.repeat(32), '2'], ['9'.repeat(33), '3'],
+    ['9'.repeat(41), '1'], ['9'.repeat(42), '2'], ['9'.repeat(78), '8'],
+    [`000${'9'.repeat(31)}`, '1'],
+    ['1234567890123456789012345678901', '9'],
+    ['98765432109876543210987654321098', '3'],
+    ['314159265358979323846264338327950288419716939', '8'],
+  ];
+  const typescript = await importTypeScript();
+  for (const [name, api] of [['JavaScript', { decode, encode, encodeMSI, toImageData }], ['TypeScript', typescript]]) {
+    for (const [data, check] of cases) {
+      const label = `${name} ${data}`;
+      const literal = (digit) => api.encodeMSI(data + digit, { checkDigit: false });
+      assert.deepEqual(api.encodeMSI(data, { checkDigit: true }), literal(check), label);
+      assert.deepEqual(api.encode(data, { format: 'msi', checkDigit: true }), literal(check), label);
+
+      const read = (digit, checkDigit) => api.decode(
+        api.toImageData(literal(digit), { scale: 2, margin: 12 }),
+        { formats: ['msi'], tryHarder: false, checkDigit },
+      ).map((hit) => hit.text);
+      assert.deepEqual(read(check, true), [data], label);
+      assert.deepEqual(read(check, false), [data + check], label);
+      for (let digit = 0; digit <= 9; digit++) {
+        if (String(digit) !== check) assert.deepEqual(read(String(digit), true), [], `${label} with ${digit}`);
+      }
+    }
+  }
 });
 
 test('EAN-2 and EAN-5 use parent-bound format selection semantics', () => {

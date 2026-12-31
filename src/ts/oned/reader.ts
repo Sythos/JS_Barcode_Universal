@@ -61,7 +61,7 @@ import {
 } from './patterns.js';
 import {
   ean13CheckDigit, upceToUpcaBody,
-  decodeCode32Payload, decodePZNPayload,
+  decodeCode32Payload, decodePZNPayload, msiCheckDigit,
 } from './writers.js';
 import {
   EAN2_PARITY, EAN5_PARITY, EAN_ADDON_START, EAN_ADDON_SEPARATOR,
@@ -877,14 +877,7 @@ function finalizeMSI(encoded, requested) {
   if (requested !== true) return encoded;
   if (encoded.length < 2) return null;
   const body = encoded.slice(0, -1);
-  let odd = '';
-  for (let i = body.length - 1; i >= 0; i -= 2) odd = body[i] + odd;
-  const doubled = String(Number(odd) * 2);
-  let sum = 0;
-  for (const ch of doubled) sum += Number(ch);
-  for (let i = body.length - 2; i >= 0; i -= 2) sum += Number(body[i]);
-  const expected = String((10 - (sum % 10)) % 10);
-  return encoded.endsWith(expected) ? body : null;
+  return encoded.endsWith(String(msiCheckDigit(body))) ? body : null;
 }
 
 /**
