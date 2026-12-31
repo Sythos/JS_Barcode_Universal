@@ -209,6 +209,15 @@ export declare function encodeCode11(value: string, options?: {
     wideRatio?: number;
 }): BitMatrix;
 /**
+ * Luhn modulo-10 check digit for MSI.
+ *
+ * The sum uses one digit at a time. A long payload does not fit in a Number.
+ *
+ * @param {string} payload Digits, excluding the check digit.
+ * @returns {number}
+ */
+export declare function msiCheckDigit(payload: string): number;
+/**
  * MSI Plessey.
  *
  * @param {string} value Digits.

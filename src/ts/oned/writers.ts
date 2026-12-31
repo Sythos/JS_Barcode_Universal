@@ -912,6 +912,24 @@ export function encodeCode11(value, options: {checkDigit?: boolean, wideRatio?: 
  * ------------------------------------------------------------------ */
 
 /**
+ * Luhn modulo-10 check digit for MSI.
+ *
+ * The sum uses one digit at a time. A long payload does not fit in a Number.
+ *
+ * @param {string} payload Digits, excluding the check digit.
+ * @returns {number}
+ */
+export function msiCheckDigit(payload: string): number {
+  let sum = 0;
+  for (let i = 0; i < payload.length; i++) {
+    const digit = Number(payload[payload.length - 1 - i]);
+    const weighted = i % 2 === 0 ? digit * 2 : digit;
+    sum += weighted > 9 ? weighted - 9 : weighted;
+  }
+  return (10 - (sum % 10)) % 10;
+}
+
+/**
  * MSI Plessey.
  *
  * @param {string} value Digits.
@@ -924,16 +942,7 @@ export function encodeMSI(value, options: {checkDigit?: boolean} = {}) {
   requireDigits(value, 'MSI');
 
   let digits = value;
-  if (checkDigit) {
-    // Luhn: the odd-positioned digits, read as one number, are doubled.
-    let odd = '';
-    for (let i = digits.length - 1; i >= 0; i -= 2) odd = digits[i] + odd;
-    const doubled = String(Number(odd) * 2);
-    let sum = 0;
-    for (const ch of doubled) sum += Number(ch);
-    for (let i = digits.length - 2; i >= 0; i -= 2) sum += Number(digits[i]);
-    digits += String((10 - (sum % 10)) % 10);
-  }
+  if (checkDigit) digits += String(msiCheckDigit(digits));
 
   let modules = MSI_START;
   for (const ch of digits) {
