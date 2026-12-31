@@ -211,13 +211,31 @@ occlusion or multi-symbol scenes.
 
 For EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 32, PZN, Code 93, Codabar, ITF,
 the 2 of 5 formats, Code 11, MSI, Plessey, FIM, Telepen and GS1 DataBar-14, the profile measures
-the quiet zones next to the symbol.
+the quiet zones next to the symbol. Dark objects outside the quiet zones are permitted, and they
+can touch the image edges.
 A dark area that ends a quiet zone must be at least three modules and three pixels away.
-FIM and Plessey need at least 8 pixels.
-Telepen needs 10 modules after the stop glyph.
+When a quiet zone reaches the image edge, two light pixels are sufficient.
+FIM needs at least three modules and 8 pixels, also at an image edge. Plessey needs at least
+8 pixels before a dark area.
+Telepen needs 10 modules after the stop glyph, or the image edge.
 For ITF, the 2 of 5 formats, Code 11, MSI, Plessey and Telepen, the leading quiet zone must also
 be wider than the widest element of the symbol.
-`bounds` describes the symbol and its accepted supplement.
+For Codabar and MSI, the wide and narrow elements of the complete symbol must also agree.
+`bounds` contains the symbol and its accepted supplement. It does not contain the quiet zones or
+the dark objects outside them.
+
+The 2D readers have no camera quiet-zone check at the image edges. A dark strip near an image edge
+has the same effect in the default profile and in the camera profile:
+
+- The QR, Micro QR, Sythos Canvas QR, Data Matrix, Aztec, Aztec Rune, PDF417, Codablock-F and Code
+  16K readers find the symbol between dark strips.
+- The Compact PDF417, MicroPDF417, rMQR, MaxiCode, DotCode, Han Xin and GS1 Composite readers need
+  an isolated symbol.
+- The GS1 DataBar Stacked, Stacked Omnidirectional, Limited and Expanded readers also need an
+  isolated symbol.
+
+For a reader that needs an isolated symbol, crop the image to the symbol and its quiet zone before
+the read.
 
 Camera-profile 1D results add `confidence` (0–1), `bounds`, `rotation`, and
 `quality: { quietZone, checksum, rows, consistency }`. `bounds` is reported in the raster
