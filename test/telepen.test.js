@@ -85,3 +85,82 @@ test('Telepen rejects an unsupported mode', () => {
   }
   for (const mode of ['ascii', 'numeric']) assert.doesNotThrow(() => encodeTelepen('1234', { mode }));
 });
+
+/** A scanline with a dark object `gap` modules after the symbol. */
+function rowWithClutter(matrix, gap, scale = 1) {
+  const symbol = matrix.scale(scale).getRow(0);
+  const lead = 10 * scale;
+  const clutterStart = lead + symbol.length + gap * scale;
+  const row = new Uint8Array(clutterStart + 8 * scale);
+  row.set(symbol, lead);
+  row.fill(1, clutterStart, clutterStart + 4 * scale);
+  return row;
+}
+
+/** An RGBA image of one scanline repeated on several image rows. */
+function imageFromRow(row, height = 40) {
+  const data = new Uint8ClampedArray(row.length * height * 4).fill(255);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === 1) data.fill(0, (y * row.length + x) * 4, (y * row.length + x) * 4 + 3);
+    }
+  }
+  return { data, width: row.length, height };
+}
+
+const QUIET_ZONE_CASES = [
+  ['telepen', 'TELEPEN-z', encodeTelepen, decodeTelepen],
+  ['telepennumeric', '00112738999X', encodeTelepenNumeric, decodeTelepenNumeric],
+];
+
+test('Telepen ignores dark content after the local quiet zone', () => {
+  for (const [format, payload, encodeSymbol, decodeRow] of QUIET_ZONE_CASES) {
+    const matrix = encodeSymbol(payload);
+    for (const scale of [1, 3]) {
+      for (const gap of [10, 40]) {
+        const row = rowWithClutter(matrix, gap, scale);
+        assert.equal(decodeRow(row)?.text, payload, `${format} scale ${scale} gap ${gap}`);
+        for (const profile of [undefined, 'camera']) {
+          const results = decode(imageFromRow(row), { formats: [format], profile });
+          assert.deepEqual(results.map((result) => result.text), [payload]);
+        }
+      }
+    }
+  }
+});
+
+test('Telepen rejects dark content inside the quiet zone', () => {
+  for (const [format, payload, encodeSymbol, decodeRow] of QUIET_ZONE_CASES) {
+    const matrix = encodeSymbol(payload);
+    for (const scale of [1, 3]) {
+      for (const gap of [0, 1, 3, 9]) {
+        const row = rowWithClutter(matrix, gap, scale);
+        assert.equal(decodeRow(row), null, `${format} scale ${scale} gap ${gap}`);
+        assert.deepEqual(decode(imageFromRow(row), { formats: [format] }), []);
+      }
+    }
+  }
+});
+
+test('Telepen keeps stop, checksum and length checks before clutter', () => {
+  const matrix = encodeTelepen('AB');
+
+  const badStop = matrix.clone();
+  badStop.flip(badStop.width - 2, 0);
+  assert.equal(decodeTelepen(rowWithClutter(badStop, 20)), null);
+
+  // A symbol without its checksum and Stop glyphs is a fragment.
+  const fragment = rowWithClutter(matrix, 20);
+  fragment.fill(0, 10 + matrix.width - 32, 10 + matrix.width);
+  assert.equal(decodeTelepen(fragment), null);
+
+  // Replace the checksum glyph with the checksum glyph of another payload.
+  const badChecksum = rowWithClutter(matrix, 20);
+  const other = encodeTelepen('AC').getRow(0);
+  const checksumStart = matrix.width - 32;
+  badChecksum.set(other.subarray(checksumStart, checksumStart + 16), 10 + checksumStart);
+  assert.equal(decodeTelepen(badChecksum), null);
+
+  const longest = 'A'.repeat(TELEPEN_MAX_LENGTH);
+  assert.equal(decodeTelepen(rowWithClutter(encodeTelepen(longest), 10))?.text, longest);
+});
