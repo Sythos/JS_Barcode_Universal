@@ -205,3 +205,122 @@ test('camera profile prioritizes an EAN parent over coincidental 1D candidates',
   assert.equal(results[0].format, 'ean13');
   assert.equal(results[0].text, '9781234567897');
 });
+
+const STRIP_SCALE = 3;
+const STRIP_MARGIN = 6 * STRIP_SCALE;
+// Leaves a light run of four modules next to the symbol.
+const CLEAR_STRIP = STRIP_MARGIN - 4 * STRIP_SCALE;
+
+function darkStrips(image, { left = 0, right = 0 }) {
+  const data = Uint8ClampedArray.from(image.data);
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      if (x >= left && x < image.width - right) continue;
+      data.set([0, 0, 0, 255], (y * image.width + x) * 4);
+    }
+  }
+  return { data, width: image.width, height: image.height };
+}
+
+function mirror(image) {
+  const data = new Uint8ClampedArray(image.data.length);
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const source = (y * image.width + x) * 4;
+      data.set(image.data.subarray(source, source + 4), (y * image.width + image.width - 1 - x) * 4);
+    }
+  }
+  return { data, width: image.width, height: image.height };
+}
+
+const EDGES = [
+  { left: CLEAR_STRIP }, { right: CLEAR_STRIP }, { left: CLEAR_STRIP, right: CLEAR_STRIP },
+];
+
+const STRIP_CASES = [
+  { formats: ['ean13'], format: 'ean13', text: '9781234567897', matrix: encode('9781234567897', { format: 'ean13' }) },
+  { formats: ['ean8'], format: 'ean8', text: '96385074', matrix: encode('96385074', { format: 'ean8' }) },
+  { formats: ['upca'], format: 'upca', text: '036000291452', matrix: encode('036000291452', { format: 'upca' }) },
+  { formats: ['upce'], format: 'upce', text: '01234565', matrix: encode('01234565', { format: 'upce' }) },
+  { formats: ['isbn'], format: 'ean13', text: '9780306406157', matrix: encode('9780306406157', { format: 'ean13' }) },
+  { formats: ['jan'], format: 'ean13', text: '4901234567894', matrix: encode('4901234567894', { format: 'ean13' }) },
+  { formats: ['ean13', 'ean2'], format: 'ean13', text: '9781234567897', addon: '05', matrix: encodeEAN13WithAddon('9781234567897', '05') },
+  { formats: ['ean13', 'ean5'], format: 'ean13', text: '9781234567897', addon: '52999', matrix: encodeEAN13WithAddon('9781234567897', '52999') },
+];
+
+function assertSymbol(image, entry, x, width, label) {
+  const found = camera(image, entry.formats);
+  assert.equal(found.length, 1, `${label}: ${JSON.stringify(found)}`);
+  assert.equal(found[0].format, entry.format, label);
+  assert.equal(found[0].text, entry.text, label);
+  assert.equal(found[0].addon?.text, entry.addon, label);
+  assert.equal(found[0].quality.quietZone, true, label);
+  assert.equal(found[0].bounds.x, x, label);
+  assert.equal(found[0].bounds.width, width, label);
+}
+
+test('camera profile measures EAN/UPC quiet zones next to the symbol', () => {
+  for (const entry of STRIP_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    const width = entry.matrix.width * STRIP_SCALE;
+    for (const edges of EDGES) {
+      const image = darkStrips(source, edges);
+      const label = `${entry.formats} ${JSON.stringify(edges)}`;
+      assertSymbol(image, entry, STRIP_MARGIN, width, label);
+      // A mirrored image is read in reverse.
+      assertSymbol(mirror(image), entry, source.width - STRIP_MARGIN - width, width, `${label} reversed`);
+    }
+  }
+});
+
+test('camera profile reads EAN/UPC symbols with edge strips at quarter turns', () => {
+  for (const entry of STRIP_CASES) {
+    let image = darkStrips(raster(entry.matrix, STRIP_SCALE), EDGES[2]);
+    for (const rotation of [90, 180, 270]) {
+      image = rotate90(image);
+      const found = camera(image, entry.formats);
+      assert.equal(found.length, 1, `${entry.formats} ${rotation}: ${JSON.stringify(found)}`);
+      assert.equal(found[0].text, entry.text);
+      assert.equal(found[0].addon?.text, entry.addon);
+      // A half turn is also a reversed read of the native orientation.
+      assert.equal(found[0].rotation, rotation);
+      assert.equal(found[0].bounds.width, entry.matrix.width * STRIP_SCALE);
+    }
+  }
+});
+
+test('camera profile bounds the parent when the supplement is not requested', () => {
+  const image = darkStrips(raster(encodeEAN13WithAddon('9781234567897', '52999'), STRIP_SCALE), EDGES[2]);
+  const entry = { formats: ['ean13'], format: 'ean13', text: '9781234567897' };
+  assertSymbol(image, entry, STRIP_MARGIN, 95 * STRIP_SCALE, 'parent only');
+});
+
+test('camera profile rejects invalid quiet zones, clipped symbols and noise with strips', () => {
+  for (const entry of STRIP_CASES) {
+    const source = raster(entry.matrix, STRIP_SCALE);
+    // Two modules and one pixel short of three modules enter the quiet zone.
+    for (const size of [STRIP_MARGIN, STRIP_MARGIN - 2 * STRIP_SCALE, STRIP_MARGIN - 3 * STRIP_SCALE + 1]) {
+      for (const edges of [{ left: size }, { right: size }, { left: size, right: size }]) {
+        const label = `${entry.formats} ${JSON.stringify(edges)}`;
+        const found = camera(darkStrips(source, edges), entry.formats);
+        // A strip that touches a supplement destroys it. The parent stays valid.
+        if (entry.addon && size === STRIP_MARGIN && !edges.left) {
+          assert.deepEqual(found.map((result) => [result.text, result.addon]), [[entry.text, undefined]], label);
+        } else {
+          assert.deepEqual(found, [], label);
+        }
+      }
+    }
+    const clipped = darkStrips(source, { left: CLEAR_STRIP, right: Math.floor(source.width / 3) });
+    assert.deepEqual(camera(clipped, entry.formats.slice(0, 1)).filter((found) => found.addon), []);
+    if (!entry.addon) assert.deepEqual(camera(clipped, entry.formats), [], `${entry.formats} clipped`);
+    const fragment = darkStrips(source, { left: Math.floor(source.width / 3), right: CLEAR_STRIP });
+    assert.deepEqual(camera(fragment, entry.formats), [], `${entry.formats} fragment`);
+  }
+  let state = 0x12345678;
+  const noise = procedural(321, 90, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state >>> 24;
+  });
+  assert.deepEqual(camera(darkStrips(noise, EDGES[2]), STRIP_CASES.flatMap((entry) => entry.formats)), []);
+});

@@ -241,6 +241,49 @@ const MIN_ITF_DIGITS = 6;
 const START_END_PATTERN = [1, 1, 1];
 const MIDDLE_PATTERN = [1, 1, 1, 1, 1];
 const UPCE_END_PATTERN = [1, 1, 1, 1, 1, 1];
+/**
+ * Check one light run next to a symbol. A run that a dark pixel ends must be at
+ * least three modules and three pixels wide. A run that reaches the image edge
+ * needs two pixels.
+ */
+function hasLightMargin(row, from, step, moduleWidth) {
+    let i = from;
+    let run = 0;
+    while (i >= 0 && i < row.length && row[i] === 0) {
+        run++;
+        i += step;
+    }
+    if (i < 0 || i >= row.length)
+        return run >= 2;
+    return run >= Math.max(3, 3 * moduleWidth);
+}
+/** Check the light runs on both sides of a symbol that ends before `end`. */
+function hasQuietZones(row, span, end = span.end) {
+    return hasLightMargin(row, span.start - 1, -1, span.moduleWidth) &&
+        hasLightMargin(row, end, 1, span.moduleWidth);
+}
+/**
+ * Decode an EAN/UPC symbol from its start guard. The default profile reads only
+ * the first guard. The camera profile continues to the next guard until a
+ * candidate has its quiet zones, with or without its supplement.
+ */
+function decodeFromStartGuard(row, options, decodeAt) {
+    let from = 0;
+    for (;;) {
+        const guard = findGuard(row, from, START_END_PATTERN, false);
+        if (!guard)
+            return null;
+        const result = decodeAt(guard);
+        if (options.profile !== 'camera')
+            return result;
+        if (result && (hasQuietZones(row, result.span) ||
+            hasQuietZones(row, result.span, result.span.parentEnd)))
+            return result;
+        from = guard.start;
+        while (row[from] === 1)
+            from++;
+    }
+}
 /* ------------------------------------------------------------------ *
  * EAN / UPC
  * ------------------------------------------------------------------ */
@@ -281,10 +324,10 @@ function decodeEANDigit(row, start, rightHand) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeEANFamily(row) {
-    const guard = findGuard(row, 0, START_END_PATTERN, false);
-    if (!guard)
-        return null;
+function decodeEANFamily(row, options = {}) {
+    return decodeFromStartGuard(row, options, (guard) => decodeEAN13At(row, guard));
+}
+function decodeEAN13At(row, guard) {
     let offset = guard.end;
     const digits = [];
     let parityBits = 0;
@@ -326,7 +369,7 @@ function decodeEANFamily(row) {
         const result = first === 0
             ? { format: 'upca', text: text.slice(1) }
             : { format: 'ean13', text };
-        return attachEANAddon(result, row, trailing.end);
+        return attachEANAddon(result, row, guard.start, trailing.end, 95);
     }
     return null;
 }
@@ -336,10 +379,10 @@ function decodeEANFamily(row) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeEAN8(row) {
-    const guard = findGuard(row, 0, START_END_PATTERN, false);
-    if (!guard)
-        return null;
+function decodeEAN8(row, options = {}) {
+    return decodeFromStartGuard(row, options, (guard) => decodeEAN8At(row, guard));
+}
+function decodeEAN8At(row, guard) {
     let offset = guard.end;
     const digits = [];
     for (let i = 0; i < 4; i++) {
@@ -366,7 +409,7 @@ function decodeEAN8(row) {
     const text = digits.join('');
     if (Number(text[7]) !== ean13CheckDigit(text.slice(0, 7)))
         return null;
-    return attachEANAddon({ format: 'ean8', text }, row, trailing.end);
+    return attachEANAddon({ format: 'ean8', text }, row, guard.start, trailing.end, 67);
 }
 /**
  * UPC-E: six digits, parity-encoded, terminated by a six-element guard.
@@ -374,10 +417,10 @@ function decodeEAN8(row) {
  * @param {Uint8Array} row
  * @returns {{format: string, text: string} | null}
  */
-function decodeUPCE(row) {
-    const guard = findGuard(row, 0, START_END_PATTERN, false);
-    if (!guard)
-        return null;
+function decodeUPCE(row, options = {}) {
+    return decodeFromStartGuard(row, options, (guard) => decodeUPCEAt(row, guard));
+}
+function decodeUPCEAt(row, guard) {
     let offset = guard.end;
     const digits = [];
     let parityBits = 0;
@@ -412,7 +455,8 @@ function decodeUPCE(row) {
     const body = digits.join('');
     if (ean13CheckDigit(upceToUpcaBody(system, body)) !== check)
         return null;
-    return attachEANAddon({ format: 'upce', text: String(system) + body + String(check) }, row, trailing.end);
+    const result = { format: 'upce', text: String(system) + body + String(check) };
+    return attachEANAddon(result, row, guard.start, trailing.end, 51);
 }
 /* ------------------------------------------------------------------ *
  * Guard finding
@@ -533,17 +577,21 @@ function decodeEANSupplementRow(row, baseEnd, digitCount) {
  *
  * @param {object} base
  * @param {Uint8Array} row
+ * @param {number} start Start of the parent symbol.
  * @param {number} baseEnd
- * @returns {object}
+ * @param {number} modules Width of the parent symbol in modules.
+ * @returns {object} The result with its internal span.
  */
-function attachEANAddon(base, row, baseEnd) {
+function attachEANAddon(base, row, start, baseEnd, modules) {
+    const span = {
+        start, end: baseEnd, parentEnd: baseEnd, moduleWidth: (baseEnd - start) / modules,
+    };
     const addon = decodeEANSupplementRow(row, baseEnd, 5)
         ?? decodeEANSupplementRow(row, baseEnd, 2);
     if (!addon)
-        return base;
+        return { ...base, span };
     const { end, ...publicAddon } = addon;
-    void end;
-    return { ...base, addon: publicAddon };
+    return { ...base, addon: publicAddon, span: { ...span, end } };
 }
 /* ------------------------------------------------------------------ *
  * Code 11 and MSI/Plessey
@@ -1651,6 +1699,21 @@ function cameraRowGeometry(row) {
         quietZone: first >= 2 && row.length - 1 - last >= 2,
     };
 }
+/**
+ * Geometry of a symbol span, in image coordinates.
+ *
+ * @param {Uint8Array} scan The row as it was read.
+ * @param {RowSpan} span
+ * @param {number} end End of the symbol that the result describes.
+ * @param {boolean} reversed True when `scan` is the reversed image row.
+ */
+function cameraSpanGeometry(scan, span, end, reversed) {
+    return {
+        x: reversed ? scan.length - end : span.start,
+        width: end - span.start,
+        quietZone: hasQuietZones(scan, span, end),
+    };
+}
 /** @param {string} format @param {object} options @returns {boolean|null} */
 function checksumStatus(format, options, result = null) {
     if (format === 'ean13' || format === 'ean8' || format === 'upca' || format === 'upce' ||
@@ -1831,6 +1894,9 @@ export function decodeOneD(image, options = {}) {
                 }
                 if (!result)
                     continue;
+                const { span: rowSpan, ...publicResult } = result;
+                const span = rowSpan;
+                result = publicResult;
                 if (enabled) {
                     if (isEANParentFormat(result.format)) {
                         const baseRequested = [...EAN_PARENT_FORMATS].some((format) => enabled.has(format));
@@ -1909,18 +1975,28 @@ export function decodeOneD(image, options = {}) {
                 const addonKey = result.addon ? `:${result.addon.format}:${result.addon.text}` : '';
                 const key = `${result.format}:${result.text}${addonKey}`;
                 if (cameraProfile) {
-                    const geometry = cameraRowGeometry(row);
+                    const geometry = span
+                        ? cameraSpanGeometry(scan, span, result.addon ? span.end : span.parentEnd, pass)
+                        : cameraRowGeometry(row);
                     // Do not promote partial row fragments from a camera frame.
                     if (!geometry || !geometry.quietZone)
                         continue;
-                    const candidate = cameraCandidates.get(key) ?? {
-                        result,
-                        geometry,
-                        rows: new Set(),
-                        rotation: ((options.cameraRotation ?? 0) + (pass ? 180 : 0)) % 360,
-                    };
+                    const candidates = cameraCandidates.get(key) ?? [];
+                    // Rows support the same symbol only when their spans overlap.
+                    let candidate = candidates.find((entry) => !span ||
+                        (geometry.x < entry.geometry.x + entry.geometry.width &&
+                            entry.geometry.x < geometry.x + geometry.width));
+                    if (!candidate) {
+                        candidate = {
+                            result,
+                            geometry,
+                            rows: new Set(),
+                            rotation: ((options.cameraRotation ?? 0) + (pass ? 180 : 0)) % 360,
+                        };
+                        candidates.push(candidate);
+                        cameraCandidates.set(key, candidates);
+                    }
                     candidate.rows.add(y);
-                    cameraCandidates.set(key, candidate);
                     continue;
                 }
                 if (seen.has(key))
@@ -1932,10 +2008,11 @@ export function decodeOneD(image, options = {}) {
         }
     }
     if (cameraProfile) {
-        for (const candidate of cameraCandidates.values()) {
+        for (const candidates of cameraCandidates.values()) {
             // A complete symbol must survive at least two nearby scan samples. This
             // rejects isolated run coincidences without imposing a payload length.
-            if (candidate.rows.size < 2)
+            const candidate = candidates.find((entry) => entry.rows.size >= 2);
+            if (!candidate)
                 continue;
             results.push(cameraMetadata(candidate.result, candidate.geometry, candidate.rows, {
                 ...options,
