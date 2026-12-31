@@ -745,6 +745,9 @@ export function encode(text: EncodeInput, options: EncodeOptions = {}) {
  * @property {boolean} [halfFrame] DX Film Edge half-frame flag.
  */
 
+// The `auto` binarizer uses the global threshold below this image area.
+const AUTO_HYBRID_MIN_PIXELS = 200 * 200;
+
 /**
  * Find and decode every barcode in an image.
  *
@@ -811,6 +814,62 @@ export function decode(image, options: DecodeOptions = {}) {
   // inverted pass is worth the cost when the first finds nothing.
   const passes = tryHarder ? [source, source.invert()] : [source];
 
+  const oneDFormats = want
+    ? [...want].filter((f) => isOneDFormat(f) || oneDAliases.has(f))
+    : null;
+  let linearFound = false;
+
+  // Read every linear symbol of one thresholded matrix. The primary passes and
+  // the global retry use this path, so both apply the same validation.
+  const readLinear = (bits) => {
+    // A linear symbol rotated away from the horizontal has no usable
+    // horizontal scanline. The strict camera profile adds normalized
+    // orientations only when the native orientation found no validated 1D
+    // result. Keep the two quarter-turns first: they are the established
+    // path and avoid paying for diagonal resampling on the common case.
+    const readOneD = (candidateBits, rotation) => decodeOneD(candidateBits, {
+      ...options, formats: oneDFormats, tryHarder, profile, cameraRotation: rotation,
+    });
+    let oneDResults = readOneD(bits, 0);
+    if (profile === 'camera' && oneDResults.length === 0) {
+      // `rotation` describes the supplied raster, clockwise from the
+      // canonical horizontal orientation. To normalize it, apply the
+      // inverse rotation.  Include 180 explicitly so the full eight-angle
+      // set still works when tryHarder is disabled (the normal reversed-row
+      // pass also handles it without a second raster transform).
+      const cameraRotations = [90, 270, 180, 45, 135, 225, 315];
+      // Build each rotation only when it is needed and stop at the first
+      // validated result.
+      for (const rotation of cameraRotations) {
+        const inverse = (360 - rotation) % 360;
+        const oriented = inverse % 90 === 0
+          ? inverse === 180
+            ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
+            : rotateBitMatrix90(bits, inverse === 90)
+          : rotateBitMatrixByDegrees(bits, inverse);
+        // Skip a diagonal rotation that exceeds the image size limits.
+        if (oriented === null) continue;
+        oneDResults = readOneD(oriented, rotation);
+        if (oneDResults.length > 0) break;
+      }
+    }
+    return oneDResults.map((found) => {
+      const { row, ...publicFound } = found;
+      void row;
+      if (publicFound.gs1) {
+        const semanticText = publicFound.format === 'gs1databar14'
+          ? `01${publicFound.gtin ?? publicFound.text}`
+          : publicFound.text;
+        try {
+          publicFound.elements = databar.decodeGS1ElementString(semanticText);
+        } catch (error) {
+          publicFound.gs1ParseError = error instanceof Error ? error.message : String(error);
+        }
+      }
+      return publicFound;
+    });
+  };
+
   for (const pass of passes) {
     const bits = binarize(pass, binarizer);
 
@@ -825,7 +884,7 @@ export function decode(image, options: DecodeOptions = {}) {
       let cachedGlobalBits = null;
       const globalBits = () => {
         // Auto mode already uses the global threshold for small images.
-        if (candidateSource.width * candidateSource.height < 200 * 200) return candidateBits;
+        if (candidateSource.width * candidateSource.height < AUTO_HYBRID_MIN_PIXELS) return candidateBits;
         cachedGlobalBits ??= binarize(candidateSource, 'global');
         return cachedGlobalBits;
       };
@@ -1075,68 +1134,16 @@ export function decode(image, options: DecodeOptions = {}) {
     }
 
     if (wantOneD) {
-      const oneDFormats = want
-        ? [...want].filter((f) => isOneDFormat(f) || oneDAliases.has(f))
-        : null;
-      // A linear symbol rotated away from the horizontal has no usable
-      // horizontal scanline. The strict camera profile adds normalized
-      // orientations only when the native orientation found no validated 1D
-      // result. Keep the two quarter-turns first: they are the established
-      // path and avoid paying for diagonal resampling on the common case.
-      const readOneD = (candidateBits, rotation) => decodeOneD(candidateBits, {
-        ...options, formats: oneDFormats, tryHarder, profile, cameraRotation: rotation,
-      });
-      let oneDResults = readOneD(bits, 0);
-      if (profile === 'camera' && oneDResults.length === 0) {
-        // `rotation` describes the supplied raster, clockwise from the
-        // canonical horizontal orientation. To normalize it, apply the
-        // inverse rotation.  Include 180 explicitly so the full eight-angle
-        // set still works when tryHarder is disabled (the normal reversed-row
-        // pass also handles it without a second raster transform).
-        const cameraRotations = [90, 270, 180, 45, 135, 225, 315];
-        // Build each rotation only when it is needed and stop at the first
-        // validated result.
-        for (const rotation of cameraRotations) {
-          const inverse = (360 - rotation) % 360;
-          const oriented = inverse % 90 === 0
-            ? inverse === 180
-              ? (() => { const copy = bits.clone(); copy.rotate180(); return copy; })()
-              : rotateBitMatrix90(bits, inverse === 90)
-            : rotateBitMatrixByDegrees(bits, inverse);
-          // Skip a diagonal rotation that exceeds the image size limits.
-          if (oriented === null) continue;
-          oneDResults = readOneD(oriented, rotation);
-          if (oneDResults.length > 0) break;
-        }
-      }
-      for (const found of oneDResults) {
-        const { row, ...publicFound } = found;
-        void row;
-        if (publicFound.gs1) {
-          const semanticText = publicFound.format === 'gs1databar14'
-            ? `01${publicFound.gtin ?? publicFound.text}`
-            : publicFound.text;
-          try {
-            publicFound.elements = databar.decodeGS1ElementString(semanticText);
-          } catch (error) {
-            publicFound.gs1ParseError = error instanceof Error ? error.message : String(error);
-          }
-        }
-        results.push(publicFound);
-      }
+      const linear = readLinear(bits);
+      linearFound ||= linear.length > 0;
+      results.push(...linear);
     }
 
     if (results.length > 0) break;
   }
 
   // De-duplicate: the same symbol is often read on several scan rows.
-  const seen = new Set();
-  const unique = results.filter((r) => {
-    const key = resultKey(r);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const unique = uniqueResults(results);
 
   // On large clean rasters, hybrid thresholding can erase otherwise uniform
   // QR, PDF417 and MaxiCode modules. Keep auto/hybrid as the primary strategy,
@@ -1158,24 +1165,27 @@ export function decode(image, options: DecodeOptions = {}) {
     && (binarizer === 'auto' || binarizer === 'hybrid')
     && retryFormats.length > 0;
 
-  if (!shouldRetryGlobal) {
-    return profile === 'camera'
-      ? unique.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
-      : unique;
+  let merged = unique;
+  if (shouldRetryGlobal) {
+    const fallback = decode(image, {
+      ...options,
+      formats: retryFormats,
+      binarizer: 'global',
+    });
+    merged = uniqueResults([...unique, ...fallback]);
   }
 
-  const fallback = decode(image, {
-    ...options,
-    formats: retryFormats,
-    binarizer: 'global',
-  });
-  const fallbackSeen = new Set();
-  const merged = [...unique, ...fallback].filter((r) => {
-    const key = resultKey(r);
-    if (fallbackSeen.has(key)) return false;
-    fallbackSeen.add(key);
-    return true;
-  });
+  // Hybrid thresholding can lose a linear symbol that one global threshold
+  // keeps. In auto mode, retry the direct image once when the primary passes
+  // found no linear symbol. Small images already use the global threshold.
+  // Without a format list, do not add to a 2D result: the modules of a 2D
+  // symbol can look like a linear symbol.
+  if (wantOneD && !linearFound && binarizer === 'auto'
+    && (want !== null || merged.length === 0)
+    && source.width * source.height >= AUTO_HYBRID_MIN_PIXELS) {
+    merged = uniqueResults([...merged, ...readLinear(binarize(source, 'global'))]);
+  }
+
   return profile === 'camera'
     ? merged.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
     : merged;
@@ -1188,6 +1198,16 @@ const RESULT_KEY_FIELDS = [
   'postalCode', 'addressLocator', 'customerInfo', 'countryCode', 'machineId',
   'productCode', 'generation', 'frameNumber', 'halfFrame',
 ];
+
+function uniqueResults(results) {
+  const seen = new Set();
+  return results.filter((r) => {
+    const key = resultKey(r);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 function resultKey(r) {
   const addon = r.addon ? `${r.addon.format}:${r.addon.text}` : '';

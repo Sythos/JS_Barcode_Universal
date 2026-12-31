@@ -99,6 +99,25 @@ module; a tiny symbol should be cropped or captured closer instead.
 | `hybrid` | Uneven camera lighting, glare and page falloff | More work, with a local threshold per block |
 | `auto` | General use | Uses the normal adaptive path and targeted global fallbacks where the decoder supports them |
 
+### Global retry for linear symbols
+
+In `auto` mode, `decode()` can read linear (1D) symbols a second time:
+
+1. It reads the image with the `auto` threshold first.
+2. If this finds no linear symbol, it reads the direct image with the global threshold one time.
+
+The retry uses the same checks as the first pass. It does not read the inverted
+image. An explicit `global` or `hybrid` setting does not use this retry.
+
+The retry has these limits:
+
+- An image below 40,000 pixels already uses the global threshold. It has no retry.
+- Without a `formats` list, a 2D result stops the retry.
+- With a `formats` list that names a linear format, a 2D result does not stop the retry.
+
+An image with no linear symbol needs more time because of the retry. The
+`camera` profile also reads the retry image in all its orientations.
+
 The low-level functions are public when an application needs to inspect the
 stages itself:
 
