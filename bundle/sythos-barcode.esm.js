@@ -30138,10 +30138,12 @@ function decode(image, options = {}) {
     // De-duplicate: the same symbol is often read on several scan rows.
     const unique = uniqueResults(results);
     // On large clean rasters, hybrid thresholding can erase otherwise uniform
-    // QR, PDF417 and MaxiCode modules. Keep auto/hybrid as the primary strategy,
+    // modules of the formats below. Keep auto/hybrid as the primary strategy,
     // then make one focused global retry only when the complete primary pass
     // found nothing.
     // This deliberately leaves an explicit global request single-pass.
+    // Without a format list, do not retry Frame QR: the QR retry reads the same
+    // symbol, so a Frame QR retry adds a second result.
     const retryFormats = formats
         ? formats.filter((format) => {
             const id = String(format).toLowerCase();
@@ -30150,9 +30152,19 @@ function decode(image, options = {}) {
                 || id === 'compactpdf417' || id === 'compact-pdf417' || id === 'compact-pdf-417'
                 || id === 'maxicode' || id === 'maxi-code'
                 || id === 'hanxin' || id === 'han-xin'
-                || id === 'gs1composite' || id === 'gs1-composite' || id === 'composite';
+                || id === 'gs1composite' || id === 'gs1-composite' || id === 'composite'
+                || id === 'aztecrune' || id === 'aztec-rune' || id === 'rune'
+                || id === 'microqr' || id === 'micro-qr'
+                || id === 'frameqr' || id === 'frame-qr' || id === 'canvas-qr'
+                || id === 'gs1databar-stacked' || id === 'gs1-databar-stacked' || id === 'databar-stacked'
+                || id === 'gs1databar-stacked-omnidirectional'
+                || id === 'gs1-databar-stacked-omnidirectional' || id === 'databar-stacked-omni'
+                || id === 'gs1databar-limited' || id === 'gs1-databar-limited' || id === 'databar-limited'
+                || id === 'gs1databar-expanded' || id === 'gs1-databar-expanded' || id === 'databar-expanded';
         })
-        : ['qr', 'pdf417', 'compactpdf417', 'maxicode', 'hanxin', 'gs1composite'];
+        : ['qr', 'pdf417', 'compactpdf417', 'maxicode', 'hanxin', 'gs1composite',
+            'aztecrune', 'microqr', 'gs1databar-stacked',
+            'gs1databar-stacked-omnidirectional', 'gs1databar-limited', 'gs1databar-expanded'];
     const shouldRetryGlobal = unique.length === 0
         && (binarizer === 'auto' || binarizer === 'hybrid')
         && retryFormats.length > 0;
