@@ -109,3 +109,20 @@ test('the ESM bundle exposes the same surface as the IIFE bundle', async () => {
   const [result] = esm.decode(image, { formats: ['qr'] });
   assert.equal(result?.text, 'ESM bundle check');
 });
+
+test('both bundles read a linear symbol with dark strips at the image edges', async () => {
+  const esm = await import(ESM_URL);
+  for (const bundle of [SythosBarcode, esm]) {
+    const matrix = bundle.encode('9781234567897', { format: 'ean13' });
+    const image = bundle.toImageData(matrix, { scale: 3, margin: 12 });
+    for (let y = 0; y < image.height; y++) {
+      for (const from of [0, image.width - 12]) {
+        for (let x = from; x < from + 12; x++) image.data.set([0, 0, 0, 255], (y * image.width + x) * 4);
+      }
+    }
+    const found = bundle.decode(image, { formats: ['ean13'], profile: 'camera' });
+    assert.deepEqual(found.map((result) => result.text), ['9781234567897']);
+    assert.equal(found[0].quality.quietZone, true);
+    assert.deepEqual([found[0].bounds.x, found[0].bounds.width], [36, 95 * 3]);
+  }
+});

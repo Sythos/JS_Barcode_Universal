@@ -66,6 +66,41 @@ turn a clean, module-aligned image into a less precise one. The profile also
 keeps the decoder's strict validation path: if no format-specific checks pass,
 the result is empty rather than a partial or guessed value.
 
+### Quiet zones and dark objects
+
+The camera profile measures the quiet zones of a linear symbol next to that
+symbol. Dark objects outside the quiet zones are permitted, and they can touch
+the image edges. These rules apply:
+
+- A quiet zone that ends at a dark object must be at least three modules and
+  three pixels wide.
+- When a quiet zone reaches the image edge, two light pixels are sufficient.
+- FIM needs at least three modules and 8 pixels, also at an image edge.
+- Plessey needs at least 8 pixels before a dark object.
+- Telepen needs 10 modules after the stop glyph, or the image edge.
+- For ITF, the 2 of 5 formats, Code 11, MSI, Plessey and Telepen, a leading
+  quiet zone that ends at a dark object must be wider than the widest element
+  of the symbol.
+
+The postal, PostBar and DX Film Edge readers have their own quiet-zone rules.
+
+`bounds` contains the symbol and its accepted EAN-2 or EAN-5 supplement. It
+does not contain the quiet zones or the dark objects outside them.
+
+The 2D readers have no camera quiet-zone check at the image edges. A dark
+strip near an image edge has the same effect in the default profile and in the
+camera profile:
+
+- The QR, Micro QR, Sythos Canvas QR, Data Matrix, Aztec, Aztec Rune, PDF417,
+  Codablock-F and Code 16K readers find the symbol between dark strips.
+- The Compact PDF417, MicroPDF417, rMQR, MaxiCode, DotCode, Han Xin and GS1
+  Composite readers need an isolated symbol.
+- The GS1 DataBar Stacked, Stacked Omnidirectional, Limited and Expanded
+  readers also need an isolated symbol.
+
+For a reader that needs an isolated symbol, crop the image to the symbol and
+its quiet zone before the read.
+
 ## A complete capture loop
 
 This is a compact browser implementation. It uses a reduced working raster,

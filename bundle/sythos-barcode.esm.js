@@ -6477,6 +6477,31 @@ function narrowWidth(counters, bits) {
     }
     return total / count;
 }
+/**
+ * Compare the elements of a complete symbol. A decoder classifies each
+ * character alone, so noise and textures can give characters whose widths do
+ * not agree. For each colour, the wide elements must be clearly wider than the
+ * narrow elements, and each element must be near the mean width of its class.
+ * Rotation and thresholding can move each edge by one pixel, so a difference of
+ * two pixels is always permitted.
+ * The two colours stay apart because print gain changes them in opposite ways.
+ */
+function hasUniformElements(elements) {
+    for (const dark of [true, false]) {
+        const [narrow, wide] = [false, true].map((isWide) => elements
+            .filter((element) => element.dark === dark && element.wide === isWide)
+            .map((element) => element.width));
+        const [narrowMean, wideMean] = [narrow, wide]
+            .map((widths) => counterTotal(widths) / widths.length);
+        if (wideMean < narrowMean * 1.4)
+            return false;
+        if (narrow.some((width) => Math.abs(width - narrowMean) > Math.max(2, narrowMean / 2)))
+            return false;
+        if (wide.some((width) => Math.abs(width - wideMean) > Math.max(2, wideMean / 2)))
+            return false;
+    }
+    return true;
+}
 /** @param {object|null} result @returns {object|null} The result without its internal span. */
 function withoutSpan(result) {
     if (!result)
@@ -6963,6 +6988,15 @@ function decodeMSISymbol(row, options = {}) {
         return found ? [found] : [];
     }, (start) => decodeMSIAt(row, start, options));
 }
+/** Measure the elements of an MSI symbol that starts at `start` and holds `digits`. */
+function msiElements(row, start, digits) {
+    const bits = [...digits].map((digit) => Number(digit).toString(2).padStart(4, '0')).join('');
+    // Each bit is one bar and one space, and one of the two is wide.
+    const wide = [true, false, ...[...bits].flatMap((bit) => [bit === '1', bit === '0']), false, true, false];
+    const counters = new Array(wide.length).fill(0);
+    recordPattern(row, start, counters);
+    return counters.map((width, i) => ({ width, wide: wide[i], dark: i % 2 === 0 }));
+}
 function decodeMSIAt(row, start, options) {
     const scale = (start.end - start.start) / 3;
     if (!(scale >= 1))
@@ -6985,6 +7019,9 @@ function decodeMSIAt(row, start, options) {
                     return null;
                 }
                 const text = finalizeMSI(encoded, options.checkDigit);
+                if (options.profile === 'camera' && !hasUniformElements(msiElements(row, start.start, encoded))) {
+                    return null;
+                }
                 return text == null
                     ? null
                     : { format: 'msi', text, span: symbolSpan(start.start, stop.end, scale) };
@@ -7888,7 +7925,7 @@ function decodePlesseyAt(row, start, options) {
  * @returns {{format: string, text: string} | null}
  */
 function decodeCodabar(row, options = {}) {
-    return decodeFromStartPattern(row, options, (from) => findCodabarStarts(row, from), (start) => decodeCodabarAt(row, start));
+    return decodeFromStartPattern(row, options, (from) => findCodabarStarts(row, from), (start) => decodeCodabarAt(row, start, options));
 }
 /** Find the first start character at or after `from`. */
 function findCodabarStarts(row, from) {
@@ -7909,6 +7946,7 @@ function findCodabarStarts(row, from) {
                         start: offset,
                         end: offset + counterTotal(counters),
                         moduleWidth: narrowWidth(counters, bits),
+                        elements: characterElements(counters, bits),
                     }];
             }
         }
@@ -7919,8 +7957,15 @@ function findCodabarStarts(row, from) {
     }
     return [];
 }
-function decodeCodabarAt(row, start) {
+/** Elements of an n/w character that starts with a bar. */
+function characterElements(counters, bits) {
+    return counters.map((width, i) => ({
+        width, wide: (bits & (1 << (counters.length - 1 - i))) !== 0, dark: i % 2 === 0,
+    }));
+}
+function decodeCodabarAt(row, start, options) {
     const counters = new Array(7).fill(0);
+    const elements = [...start.elements];
     let offset = start.end;
     let text = '';
     for (;;) {
@@ -7942,6 +7987,7 @@ function decodeCodabarAt(row, start) {
         for (const c of counters)
             width += c;
         offset += width;
+        elements.push(...characterElements(counters, bits));
         if (CODABAR_START_STOP.includes(ch))
             break;
         text += ch;
@@ -7949,6 +7995,8 @@ function decodeCodabarAt(row, start) {
             return null;
     }
     if (text.length === 0)
+        return null;
+    if (options.profile === 'camera' && !hasUniformElements(elements))
         return null;
     return { format: 'codabar', text, span: symbolSpan(start.start, offset, start.moduleWidth) };
 }

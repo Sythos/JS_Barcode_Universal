@@ -156,6 +156,21 @@ be acted on. Applications should still debounce repeated results, cap frame
 dimensions and require a stable payload when the surrounding workflow is
 sensitive. A failed or incoherent frame must produce no application action.
 
+For a linear symbol, the profile measures the quiet zones next to the symbol.
+Dark objects outside the quiet zones are permitted. A quiet zone that ends at
+a dark object must be at least three modules and three pixels wide. When it
+reaches the image edge, two light pixels are sufficient. FIM, Plessey and
+Telepen need more. The [camera reading
+guide](../guides/camera-reading.md#quiet-zones-and-dark-objects) gives all the
+rules.
+
+`bounds` contains the symbol and its accepted supplement. It does not contain
+the quiet zones or the dark objects outside them.
+
+The 2D readers have no camera quiet-zone check at the image edges. Some of
+these readers need an isolated symbol in each profile. The same guide gives
+the list.
+
 The current detector contracts expose quarter-turn and, where supported by the
 camera profile, 45-degree orientation metadata. Arbitrary perspective, blur,
 glare and severe module loss remain image-quality problems, not options that

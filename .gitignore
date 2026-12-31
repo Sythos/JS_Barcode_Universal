@@ -94,7 +94,9 @@ test/*
 !test/aztecrune.encoder.test.js
 !test/aztecrune.tables.test.js
 !test/binarizer-fallback.test.js
+!test/camera-2d.test.js
 !test/camera-profile.test.js
+!test/camera-work.test.js
 !test/compactpdf417.test.js
 !test/core.test.js
 !test/databar.codec.test.js

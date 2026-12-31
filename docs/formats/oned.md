@@ -351,6 +351,30 @@ expects a coherent, quiet-zone-qualified read and never turns a partial run or
 an uncertain character into application data. An empty array is the expected
 answer for a blank, noisy or structurally inconsistent frame.
 
+The camera profile measures the quiet zones of a linear symbol next to that
+symbol. Dark objects outside the quiet zones are permitted, and they can touch
+the image edges. These rules apply:
+
+- A quiet zone that ends at a dark object must be at least three modules and
+  three pixels wide.
+- When a quiet zone reaches the image edge, two light pixels are sufficient.
+- FIM needs at least three modules and 8 pixels, also at an image edge.
+- Plessey needs at least 8 pixels before a dark object.
+- Telepen needs 10 modules after the stop glyph, or the image edge.
+- For ITF, the 2 of 5 formats, Code 11, MSI, Plessey and Telepen, a leading
+  quiet zone that ends at a dark object must be wider than the widest element
+  of the symbol.
+
+The postal, PostBar and DX Film Edge readers have their own quiet-zone rules.
+
+`bounds` contains the symbol and its accepted EAN-2 or EAN-5 supplement. It
+does not contain the quiet zones or the dark objects outside them.
+
+For Codabar and MSI, the camera profile also compares the element widths of
+the complete symbol. The wide elements must be clearly wider than the narrow
+elements. This rule rejects textures and most noise. Codabar has no mandatory
+check character, so confirm a short Codabar value in more than one frame.
+
 For Telepen, a complete symbol also means valid parity, a modulo-127 check value,
 all start/stop runs and a non-ambiguous run-width match. The reader returns an
 empty result for a clipped symbol, a close optical tie or a failed check value.

@@ -766,3 +766,131 @@ test('every decoder of the shared 1D path has a strip test', () => {
   assert.equal(identifiers.length, 23);
   assert.deepEqual(identifiers.filter((id) => !tested.has(id)), []);
 });
+
+const ALL_CASES = [...STRIP_CASES, ...START_PATTERN_CASES, ...NARROW_CASES, ...SPAN_CASES];
+// The filter names of the shared 1D path that are not decoder identifiers.
+const ALIASES = [
+  'isbn', 'jan', 'gs1128', 'italian-pharmacode', 'pzn7', 'pzn8', 'itf14',
+  'standard2of5', 'standard-2-of-5', 'code2of5', 'industrial-2-of-5', 'iata-2-of-5',
+  'data-logic-2-of-5', 'chinapost', 'china-post', 'matrix-2-of-5', 'facing-identification-mark',
+  'telepen-alpha', 'telepen-numeric', 'databar', 'gs1-databar14',
+];
+// The reader examines no check character for these formats in this table.
+const NO_CHECKSUM = new Set(['code39', 'codabar', 'itf', 'fim']);
+const TABLE_MARGIN = 16;
+const LIGHT = 12;
+
+/** Dark strips at the left and right edges. A `border` also has them above and below. */
+function tableImage(entry, border = false, scale = STRIP_SCALE) {
+  const image = toImageData(entry.matrix, { scale, margin: TABLE_MARGIN, barHeight: 12 * scale });
+  const size = (TABLE_MARGIN - LIGHT) * scale;
+  const framed = darkStrips(image, { left: size, right: size });
+  for (let y = 0; border && y < image.height; y++) {
+    if (y >= size && y < image.height - size) continue;
+    for (let x = 0; x < image.width; x++) framed.data.set([0, 0, 0, 255], (y * image.width + x) * 4);
+  }
+  // Telepen and DataBar-14 have one light module that is not in the span.
+  const width = entry.matrix.width - (entry.first === undefined ? 0 : 1);
+  return { image: framed, x: (TABLE_MARGIN + (entry.first ?? 0)) * scale, width: width * scale };
+}
+
+test('camera profile reads each 1D identifier and alias with strips or a frame border', () => {
+  const filters = new Set(ALL_CASES.map((entry) => entry.formats[0]));
+  assert.deepEqual([...DECODERS.map(([id]) => id), ...ALIASES].filter((id) => !filters.has(id)), []);
+  for (const entry of ALL_CASES) {
+    for (const border of [false, true]) {
+      const { image, x, width } = tableImage(entry, border);
+      const label = `${entry.formats} ${entry.text} border ${border}`;
+      assertSymbol(image, entry, x, width, label);
+      const [{ bounds, rotation, quality, confidence }] = camera(image, entry.formats);
+      const top = TABLE_MARGIN * STRIP_SCALE;
+      assert.ok(bounds.y >= top && bounds.y + bounds.height <= image.height - top, `${label} ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.height > (image.height - 2 * top) / 2, `${label} ${JSON.stringify(bounds)}`);
+      assert.equal(rotation, 0, label);
+      const checksum = NO_CHECKSUM.has(entry.format) ? null : true;
+      assert.equal(quality.checksum, checksum, label);
+      assert.ok(quality.rows >= 3, label);
+      assert.equal(quality.consistency, 1, label);
+      assert.ok(Math.abs(confidence - (checksum ? 1 : 0.8)) < 1e-9, label);
+    }
+  }
+});
+
+test('camera profile with all readable formats gives one result for an image with strips', () => {
+  // These symbols are also valid symbols of their base format.
+  const BASE = { code32: 'code39', pzn: 'code39', itf6: 'itf' };
+  // Telepen Numeric has the guards of Telepen Alpha and needs an explicit filter.
+  const entries = ALL_CASES.filter((entry) => entry.formats[0] === entry.format && entry.format !== 'telepennumeric');
+  for (const entry of new Map(entries.map((value) => [value.format, value])).values()) {
+    // A module of one pixel keeps the 2D detectors fast.
+    const found = camera(tableImage(entry, false, 1).image);
+    const base = BASE[entry.format];
+    assert.deepEqual(found.map((result) => result.format).sort(), [entry.format, ...(base ? [base] : [])].sort());
+    assert.equal(found.find((result) => result.format === entry.format).text, entry.text);
+  }
+});
+
+function noiseFrame(width, height, seed) {
+  let state = seed;
+  return procedural(width, height, () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state >>> 24;
+  });
+}
+
+const checkerFrame = (width, height, shift = 3) =>
+  procedural(width, height, (x, y) => ((x >> shift) + (y >> shift)) % 2 ? 96 : 160);
+
+test('camera profile reads nothing in noise and checkerboard frames with strips', () => {
+  const linear = listFormats().filter((format) => format.canRead && format.kind === '1D')
+    .map((format) => format.id);
+  const strips = { left: 6, right: 6 };
+  for (const frame of [noiseFrame(321, 90, 0x12345678), ...[2, 3, 4].map((shift) => checkerFrame(321, 90, shift))]) {
+    assert.deepEqual(camera(darkStrips(frame, strips), linear), []);
+  }
+  // Small frames keep the 2D detectors fast.
+  for (const frame of [noiseFrame(96, 40, 0x12345678), checkerFrame(96, 40)]) {
+    assert.deepEqual(camera(darkStrips(frame, strips)), []);
+  }
+});
+
+test('camera profile with all 1D formats reads nothing in clipped frames with strips', () => {
+  const linear = listFormats().filter((format) => format.canRead && format.kind === '1D')
+    .map((format) => format.id);
+  for (const entry of ALL_CASES.filter((value) => value.formats[0] === value.format && !value.addon)) {
+    const { image } = tableImage(entry);
+    const third = Math.floor(image.width / 3);
+    for (const edges of [{ left: third }, { right: third }]) {
+      assert.deepEqual(camera(darkStrips(image, edges), linear), [], `${entry.format} ${JSON.stringify(edges)}`);
+    }
+  }
+});
+
+test('camera profile rejects MSI and Codabar reads whose element widths do not agree', () => {
+  // A checkerboard at 225 degrees has bars and spaces of almost equal width.
+  for (const size of [0, 6, 9]) {
+    const image = darkStrips(checkerFrame(321, 90), { left: size, right: size });
+    assert.deepEqual(camera(image, ['msi']), [], `strips ${size}`);
+  }
+  // Each frame gave a false Codabar character. The first one was at 225 degrees.
+  for (const [width, height, seed] of [
+    [160, 90, 64955], [96, 90, 473602713], [160, 90, 3388970315], [240, 90, 3352094653],
+  ]) {
+    const image = darkStrips(noiseFrame(width, height, seed), { left: 6, right: 6 });
+    assert.deepEqual(camera(image, ['codabar']), [], `${width}x${height} ${seed}`);
+  }
+});
+
+test('camera profile reads short MSI and Codabar symbols at all orientations', () => {
+  for (const [format, text, matrix] of [
+    ['msi', '0', encodeMSI('0', withCheck)], ['msi', '9', encodeMSI('9', withCheck)],
+    ['codabar', '+', encode('+', { format: 'codabar' })],
+    ['codabar', '6', encode('6', { format: 'codabar', wideRatio: 2 })],
+  ]) {
+    for (const rotation of [0, 45, 90, 135, 180, 225, 270, 315]) {
+      const image = rotateByDegrees(toImageData(matrix, { scale: STRIP_SCALE, margin: 12, barHeight: 60 }), rotation);
+      const found = camera(image, [format]);
+      assert.deepEqual(found.map((result) => [result.text, result.rotation]), [[text, rotation]], `${format} ${text} ${rotation}`);
+    }
+  }
+});
