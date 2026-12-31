@@ -169,6 +169,9 @@ for the canonical `imb` id:
 const imb = encode('01234567094987654321', { format: 'onecode' });
 ```
 
+The second digit must be from 0 to 4. The writer throws `EncodeError` for a
+value from 5 to 9 in this position. It does not change the input.
+
 The reader reconstructs the codeword envelope, verifies the frame check
 sequence and returns the original digit string. It does not return a partial
 ZIP/routing fragment when one or more bars are missing. The 31-digit profile is

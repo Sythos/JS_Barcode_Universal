@@ -479,6 +479,8 @@ function imbFcs(bytes: readonly number[]): number {
 export function encodeIMB(value: string): BitMatrix {
   const text = requireDigits(value, 'USPS IMb');
   if (![20, 25, 29, 31].includes(text.length)) throw new EncodeError('USPS IMb: payload must be 20, 25, 29 or 31 digits');
+  // The second digit is a base-5 field. A larger value changes the first digit.
+  if (text[1] > '4') throw new EncodeError(`USPS IMb: digit 2 must be from 0 to 4, received ${text[1]}`);
   let binary = imbBinaryValue(text);
   const bytes = bigIntBytes(binary);
   const fcs = imbFcs(bytes);
@@ -699,6 +701,8 @@ function decodeIMBStates(states: readonly number[]): PostalDecodeResult | null {
       const suffixValue = intermediate - start;
       if (suffixValue < 0n) continue;
       const suffixLength = length - 20;
+      // A 20-digit value has no routing code. The check sequence alone can match by chance.
+      if (suffixLength === 0 && suffixValue !== 0n) continue;
       const suffix = suffixLength === 0 ? '' : suffixValue.toString().padStart(suffixLength, '0');
       if (suffix.length !== length - 20) continue;
       const text = `${first}${second}${tail}${suffix}`;

@@ -773,7 +773,8 @@ character, while KIX has no check character. Japan Post expands its public
 alphabet into fixed groups and verifies a Mod-19 check. Australia Post starts
 with an FCC and eight-digit DPID, supports `customerEncoding: 'character'` or
 `'numeric'` (also `custinfoenc`) and verifies GF(64) parity. IMb accepts exactly
-20, 25, 29 or 31 digits and verifies its frame check sequence. Convenience
+20, 25, 29 or 31 digits and verifies its frame check sequence. The second IMb
+digit must be from 0 to 4. Convenience
 aliases such as `onecode`, `usps-postnet` and `royal-mail` resolve to the
 canonical ids shown in the format table.
 
