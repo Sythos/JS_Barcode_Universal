@@ -362,6 +362,9 @@ export function encodeAustraliaPost(value: string, options: PostalOptions = {}):
       if (index < 0) throw new EncodeError('Australia Post: customer data contains an unsupported character');
       customerStates.push(...[...AUS_PATTERNS[index]].map(Number));
     }
+    // The character z has the same states (333) as the filler that ends the
+    // customer field. A reader cannot tell a final z from unused capacity.
+    if (customer.endsWith('z')) throw new EncodeError('Australia Post: character customer data must not end with a lowercase z');
   }
   const dataStateLength = length - 16;
   if (customerStates.length > dataStateLength - 20) throw new EncodeError('Australia Post: customer data does not fit the FCC symbol');

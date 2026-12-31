@@ -56,6 +56,79 @@ test('Australia Post supports numeric customer data and strict payload guards', 
   assert.throws(() => encode('hello!', { format: 'rm4scc' }), /capital letters and digits/);
 });
 
+/** Return the dimensions and every module of a matrix as one string. */
+function modules(matrix) {
+  let bits = '';
+  for (let y = 0; y < matrix.height; y++) {
+    for (let x = 0; x < matrix.width; x++) bits += matrix.get(x, y) ? '1' : '0';
+  }
+  return `${matrix.width}x${matrix.height}:${bits}`;
+}
+
+// Omit the option to use the default character path.
+const characterOptions = [{}, { customerEncoding: 'character' }, { custinfoenc: 'character' }];
+
+test('Australia Post rejects character customer data that ends with a lowercase z', () => {
+  const rejected = {
+    5956439111: ['z', 'zz', 'Az', 'zAz', 'ABCDz', 'zzzzz'],
+    6256439111: ['z', 'zz', 'Az', 'zAz', 'ABCDEFGHIz', 'zzzzzzzzzz'],
+  };
+  for (const [header, suffixes] of Object.entries(rejected)) {
+    for (const suffix of suffixes) {
+      for (const options of characterOptions) {
+        assert.throws(
+          () => encode(header + suffix, { format: 'auspost', ...options }),
+          { name: 'EncodeError', message: /customer data must not end with a lowercase z/ },
+          `${header}${suffix}`,
+        );
+      }
+    }
+  }
+});
+
+test('Australia Post keeps the complete character customer field', () => {
+  const accepted = {
+    5956439111: ['', 'zA', 'Z', 'y', 'z ', 'z#', 'zzzzA', 'ABCDE'],
+    6256439111: ['', 'zA', 'Z', 'y', 'z ', 'z#', 'zzzzzzzzzA', 'ABCDEFGHIJ'],
+  };
+  const symbols = new Map();
+  for (const [header, suffixes] of Object.entries(accepted)) {
+    for (const suffix of suffixes) {
+      const text = header + suffix;
+      for (const options of characterOptions) {
+        const matrix = encode(text, { format: 'auspost', ...options });
+        const key = modules(matrix);
+        assert.equal(symbols.get(key) ?? text, text, `${text} must have its own symbol`);
+        symbols.set(key, text);
+        const image = toImageData(matrix, { scale: 2, margin: 8 });
+        for (const readOptions of characterOptions) {
+          assert.deepEqual(decode(image, { formats: ['auspost'], ...readOptions }), [{ format: 'auspost', text, checkDigit: true }]);
+        }
+      }
+    }
+    const capacity = suffixes.at(-1).length;
+    assert.throws(() => encode(header + 'A'.repeat(capacity + 1), { format: 'auspost' }), /does not fit the FCC symbol/);
+  }
+  assert.equal(symbols.size, Object.values(accepted).flat().length);
+});
+
+test('Australia Post rejects damaged check states', () => {
+  for (const text of ['5956439111zA', '6256439111zA']) {
+    const states = (encode(text, { format: 'auspost' }).width + 1) / 2;
+    let damaged = 0;
+    // The 12 check states are immediately before the two stop bars.
+    for (let state = states - 14; state < states - 2; state++) {
+      const matrix = encode(text, { format: 'auspost' });
+      const before = modules(matrix);
+      for (let y = 0; y < matrix.height; y++) matrix.set(state * 2, y);
+      if (modules(matrix) === before) continue;
+      damaged++;
+      assert.deepEqual(decode(toImageData(matrix, { scale: 2, margin: 8 }), { formats: ['auspost'] }), [], `${text} state ${state}`);
+    }
+    assert.ok(damaged > 0);
+  }
+});
+
 test('postal camera reads require quiet zones and reject damaged symbols', () => {
   const text = '12345';
   const clean = rendered(text, 'postnet');
