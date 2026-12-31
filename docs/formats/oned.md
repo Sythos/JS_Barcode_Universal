@@ -349,6 +349,10 @@ For Telepen, a complete symbol also means valid parity, a modulo-127 check value
 all start/stop runs and a non-ambiguous run-width match. The reader returns an
 empty result for a clipped symbol, a close optical tie or a failed check value.
 
+After the stop glyph, the Telepen reader requires a quiet zone of 10 modules or
+the edge of the row. It ignores dark content after this quiet zone. The camera
+profile also requires light pixels at both edges of the row.
+
 The current camera rotation policy tries the fixed eight in-plane angles in
 45-degree steps where the format detector path supports them. It does not
 claim arbitrary projective distortion, curved labels, multiple overlapping
